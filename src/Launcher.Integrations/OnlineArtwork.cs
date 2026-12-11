@@ -81,12 +81,20 @@ public sealed class OnlineArtwork
         return Cached(game);
     }
 
+    /// <summary>
+    /// Recherche en anglais d'abord (les boutiques affichent en général le nom anglais), puis en français :
+    /// en français Steam renvoie parfois le nom traduit (« Hogwarts Legacy : L'Héritage de Poudlard »).
+    /// </summary>
     private async Task<string?> FindSteamAppAsync(string title, CancellationToken cancel)
     {
-        var url = "https://store.steampowered.com/api/storesearch/?l=french&cc=FR&term=" + Uri.EscapeDataString(title);
-        using var response = await _http.GetAsync(url, cancel);
-        if (!response.IsSuccessStatusCode) return null;
-        return BestMatch(title, ParseSearch(await response.Content.ReadAsStringAsync(cancel)));
+        foreach (var language in new[] { "english", "french" })
+        {
+            var url = $"https://store.steampowered.com/api/storesearch/?l={language}&cc=FR&term=" + Uri.EscapeDataString(title);
+            using var response = await _http.GetAsync(url, cancel);
+            if (!response.IsSuccessStatusCode) continue;
+            if (BestMatch(title, ParseSearch(await response.Content.ReadAsStringAsync(cancel))) is { } id) return id;
+        }
+        return null;
     }
 
     public static IReadOnlyList<(string Id, string Name)> ParseSearch(string json)
