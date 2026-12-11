@@ -1,0 +1,251 @@
+using Launcher.Controller.Engine;
+using Launcher.Controller.SteamImport;
+using Launcher.Core.Games;
+using Launcher.Core.Mvvm;
+
+namespace Launcher.App.ViewModels;
+
+/// <summary>
+/// Controller Hub : choisir le profil (par défaut ou d'un jeu), régler les deux joysticks comme dans Steam,
+/// importer les réglages Steam d'un jeu, activer la manette virtuelle, voir l'effet en direct.
+/// </summary>
+public sealed class ControllerHubViewModel : ObservableObject
+{
+    private readonly MainViewModel _main;
+    private Option<string?> _target;
+    private bool _loading;
+    private bool _controllerConnected;
+    private bool? _driverInstalled;
+    private string _message = "";
+    private CancellationTokenSource? _previewLoop;
+
+    public ControllerHubViewModel(MainViewModel main)
+    {
+        _main = main;
+        Left = new StickViewModel("Joystick gauche");
+        Right = new StickViewModel("Joystick droit");
+        Left.Changed += (_, _) => SaveAndApply();
+        Right.Changed += (_, _) => SaveAndApply();
+        _target = Targets[0];
+        ToggleCommand = new RelayCommand(Toggle);
+        ImportSteamCommand = new RelayCommand(ImportSteam, () => SelectedGame?.Platform == GamePlatform.Steam);
+        ResetCommand = new RelayCommand(Reset);
+        LoadTarget();
+    }
+
+    public StickViewModel Left { get; }
+    public StickViewModel Right { get; }
+    public RelayCommand ToggleCommand { get; }
+    public RelayCommand ImportSteamCommand { get; }
+    public RelayCommand ResetCommand { get; }
+
+    /// <summary>« Par défaut » puis chaque jeu installé (valeur : id du jeu).</summary>
+    public IReadOnlyList<Option<string?>> Targets { get; private set; } = [new(null, "Par défaut (tous les jeux)")];
+
+    public Option<string?> Target
+    {
+        get => _target;
+        set
+        {
+            if (value is null || !Set(ref _target, value)) return;
+            Message = "";
+            LoadTarget();
+        }
+    }
+
+    private GameViewModel? SelectedGame => _target.Value is { } id ? _main.Games.FirstOrDefault(g => g.Id == id) : null;
+
+    public string TargetHint => _target.Value is null
+        ? "Utilisé pour tous les jeux qui n'ont pas leur propre profil."
+        : _main.Services.Profiles.HasGameProfile(_target.Value)
+            ? "Profil propre à ce jeu : appliqué automatiquement quand tu le lances d'ici."
+            : "Ce jeu utilise le profil par défaut. Modifie un réglage pour lui créer son propre profil.";
+
+    public bool IsRunning => _main.Services.Controller.IsRunning;
+    public string ToggleLabel => IsRunning ? "Désactiver" : "Activer la manette";
+
+    public string StatusText => IsRunning
+        ? "Actif : le jeu reçoit la manette virtuelle avec tes réglages."
+        : _controllerConnected ? "Manette détectée · réglages non appliqués au jeu" : "Aucune manette détectée";
+
+    public bool ControllerConnected
+    {
+        get => _controllerConnected;
+        private set { if (Set(ref _controllerConnected, value)) OnPropertyChanged(nameof(StatusText)); }
+    }
+
+    public bool DriverMissing => _driverInstalled == false;
+
+    public string Message
+    {
+        get => _message;
+        private set { if (Set(ref _message, value)) OnPropertyChanged(nameof(HasMessage)); }
+    }
+
+    public bool HasMessage => _message.Length > 0;
+
+    public void UpdateTargets()
+    {
+        var current = _target.Value;
+        Targets = [new(null, "Par défaut (tous les jeux)"),
+            .. _main.Games.Where(g => g.IsInstalled).OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => new Option<string?>(g.Id, g.Title))];
+        _target = Targets.FirstOrDefault(t => t.Value == current) ?? Targets[0];
+        OnPropertyChanged(nameof(Targets));
+        OnPropertyChanged(nameof(Target));
+        ImportSteamCommand.RaiseCanExecuteChanged();
+    }
+
+    private void LoadTarget()
+    {
+        var profile = _main.Services.Profiles.ProfileFor(_target.Value);
+        _loading = true;
+        Left.Load(profile.LeftStick);
+        Right.Load(profile.RightStick);
+        _loading = false;
+        Apply(profile);
+        OnPropertyChanged(nameof(TargetHint));
+        ImportSteamCommand.RaiseCanExecuteChanged();
+    }
+
+    private ControllerProfile CurrentProfile() => new()
+    {
+        Name = _target.Label,
+        LeftStick = Left.Settings,
+        RightStick = Right.Settings,
+    };
+
+    private void SaveAndApply()
+    {
+        if (_loading) return;
+        var profile = CurrentProfile();
+        if (_target.Value is { } gameId) _main.Services.Profiles.SetGameProfile(gameId, profile);
+        else _main.Services.Profiles.SetDefault(profile);
+        Apply(profile);
+        OnPropertyChanged(nameof(TargetHint));
+    }
+
+    /// <summary>Ce que tu règles est appliqué tout de suite, pour le voir dans l'aperçu.</summary>
+    private void Apply(ControllerProfile profile)
+    {
+        try
+        {
+            _main.Services.Controller.ApplyProfile(profile);
+        }
+        catch (ArgumentException ex)
+        {
+            Message = "Réglage refusé : " + ex.Message;
+        }
+    }
+
+    private void Toggle()
+    {
+        var controller = _main.Services.Controller;
+        if (controller.IsRunning)
+        {
+            controller.Stop();
+            Message = "";
+        }
+        else
+        {
+            _driverInstalled ??= controller.IsVirtualDriverInstalled();
+            OnPropertyChanged(nameof(DriverMissing));
+            if (_driverInstalled == false)
+            {
+                Message = "Le pilote de manette virtuelle ViGEmBus 1.22 n'est pas installé (voir docs/TESTER_LA_MANETTE.md).";
+                return;
+            }
+            try
+            {
+                controller.Start();
+                Message = "Pense à masquer ta manette physique avec HidHide, sinon le jeu voit deux manettes.";
+            }
+            catch (InvalidOperationException ex)
+            {
+                Message = ex.Message;
+            }
+        }
+        OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(ToggleLabel));
+        OnPropertyChanged(nameof(StatusText));
+    }
+
+    private void ImportSteam()
+    {
+        if (SelectedGame is not { } game) return;
+        var files = SteamConfigLocator.FindConfigs(_main.Services.SteamPath, game.Game.PlatformGameId);
+        if (files.Count == 0)
+        {
+            Message = $"Aucune config manette Steam trouvée pour {game.Title}. Ouvre une fois la config manette du jeu dans Steam puis réessaie.";
+            return;
+        }
+        SteamConfigImport import;
+        try
+        {
+            import = SteamControllerImport.ImportFile(files[0]);
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or UnauthorizedAccessException)
+        {
+            Message = "Config Steam illisible : " + ex.Message;
+            return;
+        }
+        _loading = true;
+        if (import.LeftStick is { } l) Left.Load(l.Settings);
+        if (import.RightStick is { } r) Right.Load(r.Settings);
+        _loading = false;
+        SaveAndApply();
+        var unmapped = (import.LeftStick?.UnmappedKeys ?? []).Concat(import.RightStick?.UnmappedKeys ?? []).Distinct().ToList();
+        Message = unmapped.Count == 0
+            ? $"Réglages Steam de {game.Title} importés."
+            : $"Réglages Steam importés, sauf : {string.Join(", ", unmapped)} (pas encore traduits).";
+    }
+
+    private void Reset()
+    {
+        if (_target.Value is { } gameId)
+        {
+            _main.Services.Profiles.RemoveGameProfile(gameId);
+            Message = "Ce jeu reprend le profil par défaut.";
+        }
+        else
+        {
+            _main.Services.Profiles.SetDefault(new ControllerProfile { Name = "Par défaut" });
+            Message = "Profil par défaut remis comme Steam (zone morte 8192).";
+        }
+        LoadTarget();
+        _main.RefreshEntries();
+    }
+
+    /// <summary>Lance l'aperçu en direct (~30 images/s) tant que la page est affichée.</summary>
+    public async void StartPreview()
+    {
+        StopPreview();
+        var cts = _previewLoop = new CancellationTokenSource();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(33));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cts.Token))
+            {
+                if (_main.Services.Controller.TryPreview(out var input, out var output))
+                {
+                    ControllerConnected = true;
+                    Left.UpdatePreview(Axis.ToUnit(input.ThumbLX), Axis.ToUnit(input.ThumbLY), Axis.ToUnit(output.ThumbLX), Axis.ToUnit(output.ThumbLY));
+                    Right.UpdatePreview(Axis.ToUnit(input.ThumbRX), Axis.ToUnit(input.ThumbRY), Axis.ToUnit(output.ThumbRX), Axis.ToUnit(output.ThumbRY));
+                }
+                else
+                {
+                    ControllerConnected = false;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    public void StopPreview()
+    {
+        _previewLoop?.Cancel();
+        _previewLoop = null;
+    }
+}

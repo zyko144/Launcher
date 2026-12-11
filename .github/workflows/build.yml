@@ -1,0 +1,39 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Compilation
+        run: dotnet build PCGamingLauncher.sln -c Release
+
+      - name: Tests
+        run: dotnet test PCGamingLauncher.sln -c Release --no-build
+
+      - name: Captures d'écran (données de démo)
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $exe = "src/Launcher.App/bin/Release/net10.0-windows/PCGamingLauncher.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--demo', "$PWD/demo", '--captures', "$PWD/captures" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "L'appli n'a pas fini les captures" }
+          Get-ChildItem captures
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures
+          path: |
+            captures
+            demo/data/erreurs.log
+          if-no-files-found: ignore

@@ -1,0 +1,11 @@
+{
+ "FormatVersion": 0,
+ "bIsIncompleteInstall": false,
+ "DisplayName": "Alan Wake 2",
+ "InstallLocation": "C:\\Program Files\\Epic Games\\AlanWake2",
+ "InstallSize": 30000000000,
+ "AppName": "AlanWake2",
+ "CatalogNamespace": "aw",
+ "CatalogItemId": "awitem",
+ "MainGameAppName": "AlanWake2"
+}

@@ -1,0 +1,11 @@
+{
+ "FormatVersion": 0,
+ "bIsIncompleteInstall": false,
+ "DisplayName": "Hades",
+ "InstallLocation": "C:\\Program Files\\Epic Games\\Min",
+ "InstallSize": 30000000000,
+ "AppName": "Min",
+ "CatalogNamespace": "min",
+ "CatalogItemId": "minitem",
+ "MainGameAppName": "Min"
+}

@@ -1,0 +1,11 @@
+{
+ "FormatVersion": 0,
+ "bIsIncompleteInstall": false,
+ "DisplayName": "Fortnite",
+ "InstallLocation": "C:\\Program Files\\Epic Games\\Fortnite",
+ "InstallSize": 30000000000,
+ "AppName": "Fortnite",
+ "CatalogNamespace": "fn",
+ "CatalogItemId": "fnitem",
+ "MainGameAppName": "Fortnite"
+}

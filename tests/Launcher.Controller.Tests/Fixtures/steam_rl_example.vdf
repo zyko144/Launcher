@@ -1,0 +1,58 @@
+// Exemple construit sur la structure des configs Steam réelles (blocs group + preset).
+// À remplacer par une vraie config exportée du PC d'Ath pour Rocket League (appid 252950).
+"controller_mappings"
+{
+	"version"		"3"
+	"revision"		"12"
+	"title"		"Rocket League - croix"
+	"controller_type"		"controller_xboxone"
+	"group"
+	{
+		"id"		"0"
+		"mode"		"joystick_move"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"xinput_button JOYSTICK_LEFT, , "
+						}
+						"settings"
+						{
+							"haptic_intensity"		"2"
+						}
+					}
+				}
+			}
+		}
+		"settings"
+		{
+			"deadzone_inner_radius"		"2400"
+			"deadzone_shape"		"2"
+		}
+	}
+	"group"
+	{
+		"id"		"1"
+		"mode"		"joystick_move"
+		"settings"
+		{
+			"deadzone_inner_radius"		"7199"
+		}
+	}
+	"preset"
+	{
+		"id"		"0"
+		"name"		"Default"
+		"group_source_bindings"
+		{
+			"0"		"left_joystick active"
+			"1"		"right_joystick active"
+		}
+	}
+}

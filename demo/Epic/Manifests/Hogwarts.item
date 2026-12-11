@@ -1,0 +1,11 @@
+{
+ "FormatVersion": 0,
+ "bIsIncompleteInstall": false,
+ "DisplayName": "Hogwarts Legacy",
+ "InstallLocation": "C:\\Program Files\\Epic Games\\Hogwarts",
+ "InstallSize": 30000000000,
+ "AppName": "Hogwarts",
+ "CatalogNamespace": "hw",
+ "CatalogItemId": "hwitem",
+ "MainGameAppName": "Hogwarts"
+}

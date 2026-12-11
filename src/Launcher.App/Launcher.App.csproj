@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Launcher.App</RootNamespace>
+    <AssemblyName>PCGamingLauncher</AssemblyName>
+    <!-- Nom de l'appli à définir : changer ici et dans MainWindow.xaml -->
+    <Product>PC Gaming Launcher</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF retire System.IO des usings implicites (conflit de nom avec Shapes.Path) ; les vues-modèles en ont besoin. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Launcher.Core\Launcher.Core.csproj" />
+    <ProjectReference Include="..\Launcher.Integrations\Launcher.Integrations.csproj" />
+    <ProjectReference Include="..\Launcher.Controller\Launcher.Controller.csproj" />
+    <ProjectReference Include="..\Launcher.Controller.ViGEm\Launcher.Controller.ViGEm.csproj" />
+  </ItemGroup>
+
+</Project>

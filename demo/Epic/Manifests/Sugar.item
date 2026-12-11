@@ -1,0 +1,11 @@
+{
+ "FormatVersion": 0,
+ "bIsIncompleteInstall": false,
+ "DisplayName": "Rocket League\u00ae",
+ "InstallLocation": "C:\\Program Files\\Epic Games\\Sugar",
+ "InstallSize": 30000000000,
+ "AppName": "Sugar",
+ "CatalogNamespace": "sugar",
+ "CatalogItemId": "sugaritem",
+ "MainGameAppName": "Sugar"
+}
