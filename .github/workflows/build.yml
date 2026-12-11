@@ -33,6 +33,32 @@ jobs:
           Get-ChildItem captures
           Get-ChildItem demo/data/images -Recurse -Filter source.txt | ForEach-Object { "== $($_.Directory.Name)"; Get-Content $_ }
 
+      - name: Mesures (400 jeux avec images)
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          Copy-Item demo demo-big -Recurse
+          Remove-Item demo-big/data -Recurse -Force -ErrorAction SilentlyContinue
+          $cover = Get-ChildItem demo/data/images -Recurse -Filter cover.jpg | Select-Object -First 1
+          $apps = "demo-big/Steam/steamapps"
+          $cache = "demo-big/Steam/appcache/librarycache"
+          foreach ($i in 1..400) {
+            $id = 900000 + $i
+            Set-Content "$apps/appmanifest_$id.acf" "`"AppState`"`n{`n`t`"appid`"`t`t`"$id`"`n`t`"name`"`t`t`"Jeu $i`"`n`t`"StateFlags`"`t`t`"4`"`n`t`"installdir`"`t`t`"jeu$i`"`n`t`"LastPlayed`"`t`t`"$(1790000000 + $i * 1000)`"`n}"
+            New-Item -ItemType Directory -Force "$cache/$id/abc" | Out-Null
+            Copy-Item $cover.FullName "$cache/$id/abc/library_capsule.jpg"
+          }
+          $exe = "src/Launcher.App/bin/Release/net10.0-windows/PCGamingLauncher.exe"
+          foreach ($run in 1..3) {
+            Remove-Item demo-big/data -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force demo-big/data/images | Out-Null
+            # Pas d'images en ligne pour les faux jeux : marqués déjà cherchés
+            Get-ChildItem "$apps/appmanifest_9*.acf" | ForEach-Object { $id = $_.BaseName.Split('_')[1]; New-Item -ItemType Directory -Force "demo-big/data/images/steam_$id" | Out-Null; Set-Content "demo-big/data/images/steam_$id/source.txt" "test" }
+            $p = Start-Process -FilePath $exe -ArgumentList '--demo', "$PWD/demo-big", '--perf', "$PWD/perf$run.txt" -PassThru
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Mesures non terminées" }
+            "== essai $run"; Get-Content "perf$run.txt"
+          }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

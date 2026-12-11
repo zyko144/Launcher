@@ -26,8 +26,9 @@ public partial class App : Application
         // --demo <dossier> : fausses boutiques et données à part (captures d'écran, essais) ; --captures <dossier> : photographie les écrans puis quitte.
         var demo = Arg(e.Args, "--demo");
         var captures = Arg(e.Args, "--captures");
+        var perf = Arg(e.Args, "--perf");
         var dataDir = _dataDir = demo is null ? _dataDir : Path.Combine(demo, "data");
-        _capturing = captures is not null;
+        _capturing = captures is not null || perf is not null;
         var steamPath = demo is null ? SteamScanner.FindSteamPath() : Path.Combine(demo, "Steam");
         var epicPath = demo is null ? EpicScanner.DefaultManifestsPath : Path.Combine(demo, "Epic", "Manifests");
 
@@ -52,9 +53,12 @@ public partial class App : Application
 
         var main = new MainViewModel(services);
         MainWindow = new MainWindow { DataContext = main };
+        MainWindow.ContentRendered += (_, _) =>
+            Perf.FirstFrameMs = (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds;
         MainWindow.Show();
         await main.RefreshAsync();
         if (captures is not null) await Captures.TakeAsync((MainWindow)MainWindow, main, captures);
+        else if (perf is not null) await Perf.RunAsync(MainWindow, main, perf);
     }
 
     private static string? Arg(string[] args, string name)
