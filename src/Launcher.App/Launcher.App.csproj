@@ -16,6 +16,7 @@
   <ItemGroup>
     <!-- WPF retire System.IO des usings implicites (conflit de nom avec Shapes.Path) ; les vues-modèles en ont besoin. -->
     <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
