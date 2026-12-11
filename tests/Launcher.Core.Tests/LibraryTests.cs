@@ -169,6 +169,16 @@ public class OnlineArtworkTests
     }
 
     [Fact]
+    public void Recent_games_use_the_exact_image_address_from_the_steam_store()
+    {
+        var json = """{"response":{"store_items":[{"appid":990080,"assets":{"asset_url_format":"steam/apps/990080/abc123/${FILENAME}?t=1","library_capsule":"library_600x900.jpg","library_hero":"library_hero.jpg","header":"header.jpg"}}]}}""";
+        var urls = Launcher.Integrations.OnlineArtwork.ParseAssets(json);
+        Assert.Equal("https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/990080/abc123/library_600x900.jpg?t=1", urls["library_capsule"]);
+        Assert.False(urls.ContainsKey("asset_url_format"));
+        Assert.Empty(Launcher.Integrations.OnlineArtwork.ParseAssets("{}"));
+    }
+
+    [Fact]
     public void Epic_game_gets_steam_images_once_and_unknown_game_is_not_asked_again()
     {
         var dir = Path.Combine(Path.GetTempPath(), "art-" + Guid.NewGuid().ToString("N"));

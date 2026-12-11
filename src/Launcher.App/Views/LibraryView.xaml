@@ -4,13 +4,13 @@
     <DockPanel Margin="40,32,8,0">
 
         <!-- Titre et outils -->
-        <Grid DockPanel.Dock="Top" Margin="0,0,32,20">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Style="{StaticResource H1}" Text="Bibliothèque" />
-                <TextBlock Text="{Binding CountText}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Bottom" Margin="14,0,0,6" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Grid Width="280">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,18">
+            <TextBlock Style="{StaticResource H1}" Text="Bibliothèque" />
+            <TextBlock Text="{Binding CountText}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Bottom" Margin="14,0,0,6" />
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,32,18" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                <Grid Width="300">
                     <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=150}" Padding="36,0,10,0" />
                     <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" Foreground="{StaticResource MutedBrush}"
                                VerticalAlignment="Center" Margin="13,0,0,0" IsHitTestVisible="False" />
@@ -30,14 +30,14 @@
                 </Grid>
                 <CheckBox Content="Installés seulement" IsChecked="{Binding InstalledOnly}" Margin="20,0,20,0" VerticalAlignment="Center" />
                 <ComboBox Width="190" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding Sort}" DisplayMemberPath="Label" />
-                <Button Style="{StaticResource SecondaryButton}" Command="{Binding AddGameCommand}" Margin="10,0,0,0">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" Margin="0,1,8,0" />
-                        <TextBlock Text="Ajouter un jeu" />
-                    </StackPanel>
-                </Button>
             </StackPanel>
-        </Grid>
+            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Command="{Binding AddGameCommand}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" Margin="0,1,8,0" />
+                    <TextBlock Text="Ajouter un jeu" />
+                </StackPanel>
+            </Button>
+        </DockPanel>
 
         <!-- Filtres par boutique -->
         <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Filters}" Margin="0,0,0,24">

@@ -31,6 +31,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--demo', "$PWD/demo", '--captures', "$PWD/captures" -PassThru
           if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "L'appli n'a pas fini les captures" }
           Get-ChildItem captures
+          Get-ChildItem demo/data/images -Recurse -Filter source.txt | ForEach-Object { "== $($_.Directory.Name)"; Get-Content $_ }
 
       - uses: actions/upload-artifact@v4
         if: always()
