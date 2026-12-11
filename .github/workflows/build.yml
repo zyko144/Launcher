@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -37,3 +40,18 @@ jobs:
             captures
             demo/data/erreurs.log
           if-no-files-found: ignore
+
+      - name: Publier les captures (branche captures)
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $sha = git rev-parse --short HEAD
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item captures/*.png out/
+          Set-Location out
+          git init -q -b captures
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Captures du commit $sha"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" captures
