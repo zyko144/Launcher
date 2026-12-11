@@ -217,3 +217,21 @@ public class OnlineArtworkTests
         }
     }
 }
+
+public class EpicCatalogTests
+{
+    [Fact]
+    public void Epic_exclusive_gets_images_from_the_local_catalog()
+    {
+        var json = """[{"title":"Alan Wake 2","releaseInfo":[{"appId":"AlanWake2"}],"keyImages":[{"type":"DieselGameBoxTall","url":"https://cdn1.epicgames.com/tall.jpg"},{"type":"DieselGameBox","url":"https://cdn1.epicgames.com/wide.jpg"},{"type":"DieselGameBoxLogo","url":"https://cdn1.epicgames.com/logo.png"}]}]""";
+        var catalog = Launcher.Integrations.Epic.EpicCatalog.Parse(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json)));
+        Game G(string id, string title) => new() { Id = "epic:" + id, Title = title, Platform = GamePlatform.Epic, PlatformGameId = id };
+        var urls = catalog.UrlsFor(G("AlanWake2", "Alan Wake 2"));
+        Assert.Equal("https://cdn1.epicgames.com/tall.jpg", urls["cover.jpg"]);
+        Assert.Equal("https://cdn1.epicgames.com/wide.jpg", urls["hero.jpg"]);
+        Assert.Equal("https://cdn1.epicgames.com/logo.png", urls["logo.png"]);
+        Assert.Equal("https://cdn1.epicgames.com/tall.jpg", catalog.UrlsFor(G("autreId", "ALAN WAKE 2®"))["cover.jpg"]); // par le nom
+        Assert.Empty(catalog.UrlsFor(G("x", "Inconnu")));
+        Assert.Empty(Launcher.Integrations.Epic.EpicCatalog.Parse("n'importe quoi").UrlsFor(G("AlanWake2", "Alan Wake 2")));
+    }
+}

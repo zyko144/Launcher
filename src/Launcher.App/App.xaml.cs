@@ -36,7 +36,8 @@ public partial class App : Application
         var profiles = new ProfileStore(Path.Combine(dataDir, "controller.json"));
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("PCGamingLauncher/0.1");
-        var online = new OnlineArtwork(http, Path.Combine(dataDir, "images"));
+        var epicCatalog = EpicCatalog.Load(demo is null ? EpicCatalog.DefaultPath : Path.Combine(demo, "Epic", "catcache.bin"));
+        var online = new OnlineArtwork(http, Path.Combine(dataDir, "images"), epicCatalog.UrlsFor);
 
         var services = new AppServices(
             library,

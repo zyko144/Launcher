@@ -35,10 +35,14 @@ public sealed class OnlineArtwork
     private readonly HttpClient _http;
     private readonly string _cacheDir;
 
-    public OnlineArtwork(HttpClient http, string cacheDir)
+    private readonly Func<Game, IReadOnlyDictionary<string, string>>? _storeUrls;
+
+    /// <param name="storeUrls">Adresses d'images fournies par la boutique du jeu (ex. catalogue Epic), essayées en premier.</param>
+    public OnlineArtwork(HttpClient http, string cacheDir, Func<Game, IReadOnlyDictionary<string, string>>? storeUrls = null)
     {
         _http = http;
         _cacheDir = cacheDir;
+        _storeUrls = storeUrls;
     }
 
     public static string DefaultCacheDir => Path.Combine(
@@ -63,19 +67,28 @@ public sealed class OnlineArtwork
         var dir = Folder(game);
         Directory.CreateDirectory(dir);
 
-        string? appId = game.Platform == GamePlatform.Steam ? game.PlatformGameId : await FindSteamAppAsync(game.Title, cancel);
-        var log = new List<string> { appId is null ? "introuvable sur Steam" : "steam " + appId };
-        if (appId is not null)
+        var store = _storeUrls?.Invoke(game) ?? new Dictionary<string, string>();
+        // Steam en secours, sauf si la boutique du jeu a déjà tout fourni.
+        bool storeComplete = Images.All(i => store.ContainsKey(i.Target));
+        string? appId = game.Platform == GamePlatform.Steam ? game.PlatformGameId
+            : storeComplete ? null : await FindSteamAppAsync(game.Title, cancel);
+        var exact = appId is null ? [] : await GetAssetUrlsAsync(appId, cancel);
+        var log = new List<string>
         {
-            var exact = await GetAssetUrlsAsync(appId, cancel);
-            foreach (var (key, file, target) in Images)
+            store.Count > 0 ? "images de la boutique du jeu" : "pas d'images de la boutique du jeu",
+            appId is null ? "pas sur Steam (ou inutile)" : "steam " + appId,
+        };
+        foreach (var (key, file, target) in Images)
+        {
+            var urls = new List<string>();
+            if (store.TryGetValue(target, out var own)) urls.Add(own);
+            if (appId is not null)
             {
-                var urls = new List<string>();
                 if (exact.TryGetValue(key, out var url)) urls.Add(url);
                 urls.AddRange(Cdns.Select(cdn => cdn + appId + "/" + file));
-                bool ok = await DownloadAsync(urls, Path.Combine(dir, target), cancel);
-                log.Add($"{target} : {(ok ? "ok" : "absent")}");
             }
+            bool ok = urls.Count > 0 && await DownloadAsync(urls, Path.Combine(dir, target), cancel);
+            log.Add($"{target} : {(ok ? "ok" : "absent")}");
         }
         await File.WriteAllLinesAsync(Path.Combine(dir, "source.txt"), log, cancel);
         return Cached(game);
