@@ -56,3 +56,19 @@ jobs:
           git add -A
           git commit -q -m "Captures du commit $sha"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" captures
+
+      - name: Construire le .exe (un seul fichier, .NET inclus)
+        if: github.ref == 'refs/heads/main'
+        run: dotnet publish src/Launcher.App/Launcher.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
+
+      - name: Publier le .exe (Release « dernier »)
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $sha = git rev-parse --short HEAD
+          gh release delete dernier --yes --cleanup-tag 2>$null
+          gh release create dernier publish/PCGamingLauncher.exe --prerelease --target $env:GITHUB_SHA `
+            --title "Dernière version ($sha)" `
+            --notes "Construit automatiquement depuis main ($sha). Windows 10/11 64 bits, rien à installer. Le fichier n'est pas signé : Windows SmartScreen peut afficher « Informations complémentaires » puis « Exécuter quand même »."
