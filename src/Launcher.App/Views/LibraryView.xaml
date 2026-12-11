@@ -4,10 +4,18 @@
     <DockPanel Margin="40,32,8,0">
 
         <!-- Titre et outils -->
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,18">
-            <TextBlock Style="{StaticResource H1}" Text="Bibliothèque" />
-            <TextBlock Text="{Binding CountText}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Bottom" Margin="14,0,0,6" />
-        </StackPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,32,18">
+            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Command="{Binding AddGameCommand}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" Margin="0,1,8,0" />
+                    <TextBlock Text="Ajouter un jeu" />
+                </StackPanel>
+            </Button>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource H1}" Text="Bibliothèque" />
+                <TextBlock Text="{Binding CountText}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Bottom" Margin="14,0,0,6" />
+            </StackPanel>
+        </DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,0,32,18" LastChildFill="False">
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                 <Grid Width="300">
@@ -31,12 +39,6 @@
                 <CheckBox Content="Installés seulement" IsChecked="{Binding InstalledOnly}" Margin="20,0,20,0" VerticalAlignment="Center" />
                 <ComboBox Width="190" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding Sort}" DisplayMemberPath="Label" />
             </StackPanel>
-            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Command="{Binding AddGameCommand}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" Margin="0,1,8,0" />
-                    <TextBlock Text="Ajouter un jeu" />
-                </StackPanel>
-            </Button>
         </DockPanel>
 
         <!-- Filtres par boutique -->
