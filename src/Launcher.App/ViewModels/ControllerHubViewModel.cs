@@ -67,8 +67,10 @@ public sealed class ControllerHubViewModel : ObservableObject
     public string ToggleLabel => IsRunning ? "Désactiver" : "Activer la manette";
 
     public string StatusText => IsRunning
-        ? "Actif : le jeu reçoit la manette virtuelle avec tes réglages."
-        : _controllerConnected ? "Manette détectée · réglages non appliqués au jeu" : "Aucune manette détectée";
+        ? $"{ControllerName} · actif : le jeu reçoit la manette virtuelle avec tes réglages."
+        : _controllerConnected ? $"{ControllerName} · réglages non appliqués au jeu" : "Aucune manette détectée (USB ou Bluetooth)";
+
+    private string ControllerName => _main.Services.Controller.ControllerName ?? "Manette";
 
     public bool ControllerConnected
     {
@@ -191,7 +193,7 @@ public sealed class ControllerHubViewModel : ObservableObject
             try
             {
                 controller.Start();
-                Message = "Pense à masquer ta manette physique avec HidHide, sinon le jeu voit deux manettes.";
+                Message = "Pense à masquer ta manette physique avec HidHide (et à autoriser ce launcher dans HidHide), sinon le jeu voit deux manettes.";
             }
             catch (InvalidOperationException ex)
             {
@@ -261,6 +263,7 @@ public sealed class ControllerHubViewModel : ObservableObject
             {
                 if (_main.Services.Controller.TryPreview(out var input, out var output))
                 {
+                    if (!ControllerConnected) OnPropertyChanged(nameof(StatusText)); // nom de la manette
                     ControllerConnected = true;
                     Left.UpdatePreview(Axis.ToUnit(input.ThumbLX), Axis.ToUnit(input.ThumbLY), Axis.ToUnit(output.ThumbLX), Axis.ToUnit(output.ThumbLY));
                     Right.UpdatePreview(Axis.ToUnit(input.ThumbRX), Axis.ToUnit(input.ThumbRY), Axis.ToUnit(output.ThumbRX), Axis.ToUnit(output.ThumbRY));

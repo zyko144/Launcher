@@ -5,7 +5,10 @@ using Launcher.Controller.Output;
 namespace Launcher.Controller.Runtime;
 
 /// <summary>
-/// Fait tourner la manette pour l'appli : lecture XInput (~1 kHz) → réglages → manette virtuelle.
+/// Fait tourner la manette pour l'appli : lecture de la manette physique → réglages → manette virtuelle.
+/// Manettes lues : PlayStation (PS5 DualSense, DualSense Edge, PS4) en direct par HID, USB ou Bluetooth ;
+/// sinon toute manette XInput (Xbox).
+/// La lecture tourne dès que l'aperçu ou la manette virtuelle en a besoin ; la manette virtuelle seulement une fois activée.
 /// Le profil se change à chaud (le jeu lancé applique le sien) sans couper la manette virtuelle.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -14,10 +17,11 @@ public sealed class ControllerService : IDisposable
     private readonly Func<IControllerOutput> _outputFactory;
     private readonly object _gate = new();
     private ControllerPipeline _pipeline;
-    private XInputReader? _reader;
+    private IGamepadReader? _reader;
     private IControllerOutput? _output;
     private GamepadState _lastIn, _lastOut;
-    private uint? _previewSlot;
+    private bool _hasState;
+    private long _nextSearch;
 
     public ControllerService(Func<IControllerOutput> outputFactory, ControllerProfile? profile = null)
     {
@@ -27,10 +31,11 @@ public sealed class ControllerService : IDisposable
 
     public ControllerProfile Profile => Volatile.Read(ref _pipeline).Profile;
 
-    public bool IsRunning => _reader is not null;
+    /// <summary>Vrai quand la manette virtuelle est active (le jeu reçoit les réglages).</summary>
+    public bool IsRunning => _output is not null;
 
-    /// <summary>Emplacement XInput (0 à 3) de la manette physique pendant que le service tourne.</summary>
-    public uint? PhysicalSlot { get; private set; }
+    /// <summary>Nom de la manette physique lue, ou null si aucune.</summary>
+    public string? ControllerName => _reader is { IsAlive: true } r ? r.Name : null;
 
     public event EventHandler? StateChanged;
 
@@ -52,7 +57,7 @@ public sealed class ControllerService : IDisposable
         return probe.IsAvailable;
     }
 
-    public static uint? FindPhysicalSlot()
+    public static uint? FindXInputSlot()
     {
         try
         {
@@ -61,9 +66,45 @@ public sealed class ControllerService : IDisposable
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-            // XInput absent (Windows Server, N) : pas de manette lisible
+            // XInput absent (Windows Server, N) : pas de manette Xbox lisible
         }
         return null;
+    }
+
+    /// <summary>
+    /// S'assure qu'une manette physique est lue. Cherche au plus une fois par seconde (la recherche HID coûte quelques ms).
+    /// Une manette PlayStation passe avant XInput : sinon on lirait la manette Xbox virtuelle créée pour elle.
+    /// </summary>
+    public bool EnsureReading()
+    {
+        if (_reader is { IsAlive: true }) return true;
+        if (_reader is not null)
+        {
+            _reader.Dispose(); // débranchée
+            _reader = null;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        long now = Environment.TickCount64;
+        if (now < _nextSearch) return false;
+        _nextSearch = now + 1000;
+
+        IGamepadReader? reader = null;
+        try
+        {
+            reader = PlayStationHidReader.TryOpen(OnState);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+        }
+        // Manette virtuelle active : XInput la verrait, donc pas de repli XInput.
+        if (reader is null && !IsRunning && FindXInputSlot() is uint slot) reader = new XInputReader(slot, OnState);
+        if (reader is null) return false;
+
+        lock (_gate) _hasState = false;
+        _reader = reader;
+        reader.Start();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     /// <summary>Crée la manette virtuelle et commence à appliquer les réglages.</summary>
@@ -71,8 +112,9 @@ public sealed class ControllerService : IDisposable
     public void Start()
     {
         if (IsRunning) return;
-        // La manette physique est cherchée AVANT de créer la virtuelle, sinon on risque de lire la virtuelle.
-        var slot = FindPhysicalSlot() ?? throw new InvalidOperationException("Aucune manette détectée. Branche ta manette puis réessaie.");
+        _nextSearch = 0;
+        // La manette physique est trouvée AVANT de créer la virtuelle, sinon on risque de lire la virtuelle.
+        if (!EnsureReading()) throw new InvalidOperationException("Aucune manette détectée. Branche ta manette (USB ou Bluetooth) puis réessaie.");
         var output = _outputFactory();
         try
         {
@@ -84,20 +126,15 @@ public sealed class ControllerService : IDisposable
             throw;
         }
         _output = output;
-        PhysicalSlot = slot;
-        _reader = new XInputReader(slot, OnState);
-        _reader.Start();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Retire la manette virtuelle. La lecture continue pour l'aperçu.</summary>
     public void Stop()
     {
-        _reader?.Dispose();
-        _reader = null;
-        _output?.Dispose();
+        var output = _output;
         _output = null;
-        PhysicalSlot = null;
-        _previewSlot = null;
+        output?.Dispose();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -109,34 +146,33 @@ public sealed class ControllerService : IDisposable
         {
             _lastIn = input;
             _lastOut = processed;
+            _hasState = true;
         }
     }
 
-    /// <summary>
-    /// État de la manette avant et après réglages, pour l'aperçu à l'écran.
-    /// Quand le service est arrêté, lit la manette directement (rien n'est envoyé au jeu).
-    /// </summary>
+    /// <summary>État de la manette avant et après réglages, pour l'aperçu à l'écran (rien n'est envoyé au jeu sans activation).</summary>
     public bool TryPreview(out GamepadState input, out GamepadState output)
     {
-        if (IsRunning)
+        if (EnsureReading())
         {
             lock (_gate)
             {
                 input = _lastIn;
                 output = _lastOut;
+                if (_hasState) return true;
             }
+            // Manette trouvée mais pas encore de rapport (une manette PS n'envoie rien tant qu'on ne la touche pas en Bluetooth).
+            input = output = default;
             return true;
         }
-        _previewSlot ??= FindPhysicalSlot();
-        if (_previewSlot is uint slot && XInputReader.TryRead(slot, out input, out _))
-        {
-            Volatile.Read(ref _pipeline).Process(in input, out output);
-            return true;
-        }
-        _previewSlot = null; // débranchée : on recherche au prochain appel
         input = output = default;
         return false;
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        Stop();
+        _reader?.Dispose();
+        _reader = null;
+    }
 }

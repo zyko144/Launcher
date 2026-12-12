@@ -37,10 +37,12 @@ Mis à jour le 11 décembre 2026.
   - [x] Écrans écrits : Accueil, Bibliothèque, Controller Hub (réglages et noms de Steam, détails en bleu)
   - [x] Logique des écrans vérifiée hors Windows (22 vérifications) ; 54 tests au total
   - [ ] Première compilation et lancement sur Windows (le XAML ne peut pas être compilé ici)
+  - [x] Optimisé (400 jeux, mesuré sur Windows) : bibliothèque 5,2 s → 0,1 s, retour sur la page 1,8 s → 4 ms, recherche 1,5 s → 45 ms, mémoire 400 → 80 Mo
+  - [x] Manettes PS5 / PS4 en direct (USB, Bluetooth)
   - [ ] Fiche jeu, Paramètres
 - [ ] Autres intégrations
 - [ ] Autres intégrations
-- [ ] Controller Hub complet (restauration, coupure d'urgence, liste anti-triche, manettes PlayStation via GameInput)
+- [ ] Controller Hub complet (restauration, coupure d'urgence, liste anti-triche, vibrations PS5)
 - [ ] Téléchargements et mises à jour
 - [ ] Amis et présence
 - [ ] Démarrage Windows
@@ -61,7 +63,8 @@ Aucun.
 
 ## Limites du launcher
 - Seuls les jeux installés sont vus (Epic n'a pas d'API publique pour la bibliothèque complète).
-- Lecture des manettes en XInput : une manette PS5 n'est vue que si un outil la présente comme manette Xbox. Lecture directe prévue avec GameInput.
+- Manettes PlayStation (PS5 DualSense, DualSense Edge, PS4) lues en direct par HID, USB et Bluetooth : décodage testé sur des rapports construits d'après la documentation, **pas encore essayé sur une vraie manette**. Pas encore de vibrations, gâchettes adaptatives, lumière ni pavé tactile (clic = Back).
+- Avec HidHide, le launcher doit être dans les applications autorisées pour voir la manette.
 - Curseur « Aucune sortie / Sortie max » : deux curseurs au lieu d'un curseur à deux poignées pour l'instant.
 
 ## Prochaine tâche

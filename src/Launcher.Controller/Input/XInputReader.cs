@@ -11,7 +11,7 @@ namespace Launcher.Controller.Input;
 /// La version finale passera par GameInput, qui notifie chaque nouvelle lecture.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class XInputReader : IDisposable
+public sealed class XInputReader : IGamepadReader
 {
     public delegate void StateHandler(in GamepadState state, long timestamp);
 
@@ -19,6 +19,11 @@ public sealed class XInputReader : IDisposable
     private readonly StateHandler _onState;
     private Thread? _thread;
     private volatile bool _running;
+    private volatile bool _alive = true;
+
+    public string Name => "Manette Xbox (XInput)";
+
+    public bool IsAlive => _alive;
 
     public XInputReader(uint slot, StateHandler onState)
     {
@@ -68,7 +73,13 @@ public sealed class XInputReader : IDisposable
             uint lastPacket = uint.MaxValue;
             while (_running)
             {
-                if (NativeMethods.XInputGetState(_slot, out var native) == 0 && native.dwPacketNumber != lastPacket)
+                uint result = NativeMethods.XInputGetState(_slot, out var native);
+                if (result == 1167 /* ERROR_DEVICE_NOT_CONNECTED */)
+                {
+                    _alive = false;
+                    break;
+                }
+                if (result == 0 && native.dwPacketNumber != lastPacket)
                 {
                     lastPacket = native.dwPacketNumber;
                     var state = new GamepadState
