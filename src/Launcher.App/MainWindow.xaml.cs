@@ -1,6 +1,9 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using Launcher.App.ViewModels;
+using Launcher.App.Views;
 
 namespace Launcher.App;
 
@@ -10,6 +13,19 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => UseDarkTitleBar();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is MainViewModel old) old.PropertyChanged -= OnPageChanged;
+            if (e.NewValue is MainViewModel vm) vm.PropertyChanged += OnPageChanged;
+        };
+    }
+
+    /// <summary>Crée la page Bibliothèque ou Controller Hub la première fois qu'on l'ouvre, puis la garde.</summary>
+    private void OnPageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not MainViewModel vm) return;
+        if (vm.IsLibrary && LibraryHost.Content is null) LibraryHost.Content = new LibraryView { DataContext = vm.Library };
+        if (vm.IsController && ControllerHost.Content is null) ControllerHost.Content = new ControllerHubView { DataContext = vm.Controller };
     }
 
     /// <summary>Barre de titre Windows sombre, pour aller avec le reste (Windows 10 20H1 et plus).</summary>

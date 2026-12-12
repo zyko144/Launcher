@@ -48,10 +48,11 @@
             <Grid>
                 <views:HomeView DataContext="{Binding Home}"
                                 Visibility="{Binding DataContext.IsHome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
-                <views:LibraryView DataContext="{Binding Library}"
-                                   Visibility="{Binding DataContext.IsLibrary, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
-                <views:ControllerHubView DataContext="{Binding Controller}"
-                                         Visibility="{Binding DataContext.IsController, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
+                <!-- Créées à la première visite (MainWindow.xaml.cs), pour un démarrage plus rapide -->
+                <ContentControl x:Name="LibraryHost" Focusable="False"
+                                Visibility="{Binding IsLibrary, Converter={StaticResource BoolToVisible}}" />
+                <ContentControl x:Name="ControllerHost" Focusable="False"
+                                Visibility="{Binding IsController, Converter={StaticResource BoolToVisible}}" />
             </Grid>
         </DockPanel>
     </Grid>
