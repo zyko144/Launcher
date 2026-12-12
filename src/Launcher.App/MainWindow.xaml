@@ -18,13 +18,13 @@
             <DockPanel Margin="16,24,16,16">
                 <!-- Nom « Pulse » : le P est celui du logo (barre détachée de la boucle), le reste en texte -->
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,0,0,28">
-                    <Canvas Width="14" Height="16" VerticalAlignment="Center" Margin="0,3,0,0" SnapsToDevicePixels="False">
-                        <Line X1="1.5" Y1="1.4" X2="1.5" Y2="14.6" Stroke="{StaticResource TextBrush}" StrokeThickness="2.6"
+                    <Canvas Width="15.5" Height="19" VerticalAlignment="Center" Margin="0,2,0,0" SnapsToDevicePixels="False">
+                        <Line X1="1.5" Y1="1.5" X2="1.5" Y2="17.2" Stroke="{StaticResource TextBrush}" StrokeThickness="2.8"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                        <Path Data="M 5.3,1.4 H 8.2 A 3.75,3.75 0 0 1 8.2,8.9 H 5.3" Stroke="{StaticResource TextBrush}" StrokeThickness="2.6"
+                        <Path Data="M 6.1,1.5 H 9.4 A 4.6,4.6 0 0 1 9.4,10.7 H 6.1" Stroke="{StaticResource TextBrush}" StrokeThickness="2.8"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                     </Canvas>
-                    <TextBlock Text="ulse" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0.5,0,0,0" />
+                    <TextBlock Text="ulse" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Margin="1,0,0,0" />
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Bottom">
