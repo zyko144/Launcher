@@ -108,7 +108,7 @@ public sealed class LibraryViewModel : ObservableObject
         if (_platform is { } p) q = q.Where(g => g.Platform == p);
         if (_installedOnly) q = q.Where(g => g.IsInstalled);
         var search = Game.Normalize(_search);
-        if (search.Length > 0) q = q.Where(g => Game.Normalize(g.Title).Contains(search, StringComparison.Ordinal));
+        if (search.Length > 0) q = q.Where(g => g.SearchKey.Contains(search, StringComparison.Ordinal));
         q = _sort.Value switch
         {
             "az" => q.OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase),

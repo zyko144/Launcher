@@ -25,7 +25,7 @@
                 </Border>
                 <Border CornerRadius="10" Visibility="{Binding HasCover, Converter={StaticResource BoolToVisible}}">
                     <Border.Background>
-                        <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource ImagePath}, ConverterParameter=336}" Stretch="UniformToFill" />
+                        <ImageBrush conv:AsyncImage.Width="168" conv:AsyncImage.Path="{Binding CoverPath}" Stretch="UniformToFill" />
                     </Border.Background>
                 </Border>
                 <TextBlock Text="&#xE735;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#FFD15C"

@@ -15,9 +15,13 @@ public sealed class GameViewModel : ObservableObject
     {
         _main = main;
         _entry = entry;
+        SearchKey = Game.Normalize(entry.DisplayTitle);
         PlayCommand = new RelayCommand(() => _main.Launch(this), () => IsInstalled);
         ToggleFavoriteCommand = new RelayCommand(() => IsFavorite = !IsFavorite);
     }
+
+    /// <summary>Titre normalisé, calculé une fois (la recherche le compare à chaque frappe).</summary>
+    public string SearchKey { get; private set; } = "";
 
     public LibraryEntry Entry
     {
@@ -25,6 +29,7 @@ public sealed class GameViewModel : ObservableObject
         set
         {
             _entry = value;
+            SearchKey = Game.Normalize(value.DisplayTitle);
             OnPropertyChanged(string.Empty); // tout peut avoir changé
             PlayCommand.RaiseCanExecuteChanged();
         }

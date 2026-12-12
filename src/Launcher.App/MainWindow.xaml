@@ -1,19 +1,12 @@
 <Window x:Class="Launcher.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="clr-namespace:Launcher.App.ViewModels"
         xmlns:views="clr-namespace:Launcher.App.Views"
         Title="PC Gaming Launcher" Width="1440" Height="900" MinWidth="1100" MinHeight="680"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-    <Window.Resources>
-        <DataTemplate DataType="{x:Type vm:HomeViewModel}"><views:HomeView /></DataTemplate>
-        <DataTemplate DataType="{x:Type vm:LibraryViewModel}"><views:LibraryView /></DataTemplate>
-        <DataTemplate DataType="{x:Type vm:ControllerHubViewModel}"><views:ControllerHubView /></DataTemplate>
-    </Window.Resources>
-
     <Grid Background="{StaticResource BgBrush}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="232" />
@@ -51,7 +44,15 @@
                     <TextBlock Text="{Binding Status}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
             </Border>
-            <ContentControl Content="{Binding CurrentPage}" Focusable="False" />
+            <!-- Les trois pages restent créées : changer d'onglet ne fait qu'afficher / masquer. -->
+            <Grid>
+                <views:HomeView DataContext="{Binding Home}"
+                                Visibility="{Binding DataContext.IsHome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
+                <views:LibraryView DataContext="{Binding Library}"
+                                   Visibility="{Binding DataContext.IsLibrary, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
+                <views:ControllerHubView DataContext="{Binding Controller}"
+                                         Visibility="{Binding DataContext.IsController, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
+            </Grid>
         </DockPanel>
     </Grid>
 </Window>

@@ -69,6 +69,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        (MainWindow?.DataContext as MainViewModel)?.Controller.FlushSave();
         _controller?.Dispose(); // retire la manette virtuelle avant de quitter
         base.OnExit(e);
     }

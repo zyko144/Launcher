@@ -47,7 +47,9 @@ public sealed class ControllerHubViewModel : ObservableObject
         get => _target;
         set
         {
-            if (value is null || !Set(ref _target, value)) return;
+            if (value is null || value == _target) return;
+            FlushSave(); // le réglage en cours appartient à l'ancien profil
+            Set(ref _target, value);
             Message = "";
             LoadTarget();
         }
@@ -119,10 +121,41 @@ public sealed class ControllerHubViewModel : ObservableObject
     {
         if (_loading) return;
         var profile = CurrentProfile();
-        if (_target.Value is { } gameId) _main.Services.Profiles.SetGameProfile(gameId, profile);
+        Apply(profile); // effet immédiat sur la manette
+        SaveSoon(_target.Value, profile);
+    }
+
+    private CancellationTokenSource? _pendingSave;
+
+    /// <summary>Enregistre sur le disque 300 ms après le dernier réglage (un curseur qu'on glisse = une seule écriture).</summary>
+    private async void SaveSoon(string? gameId, ControllerProfile profile)
+    {
+        _pendingSave?.Cancel();
+        var cts = _pendingSave = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        Save(gameId, profile);
+    }
+
+    private void Save(string? gameId, ControllerProfile profile)
+    {
+        if (gameId is not null) _main.Services.Profiles.SetGameProfile(gameId, profile);
         else _main.Services.Profiles.SetDefault(profile);
-        Apply(profile);
         OnPropertyChanged(nameof(TargetHint));
+    }
+
+    /// <summary>Écrit tout de suite un réglage en attente (changement de profil, fermeture).</summary>
+    public void FlushSave()
+    {
+        if (_pendingSave is null || _pendingSave.IsCancellationRequested) return;
+        _pendingSave.Cancel();
+        Save(_target.Value, CurrentProfile());
     }
 
     /// <summary>Ce que tu règles est appliqué tout de suite, pour le voir dans l'aperçu.</summary>

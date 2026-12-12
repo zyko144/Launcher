@@ -97,18 +97,27 @@ public sealed class MainViewModel : ObservableObject
     private async Task FetchMissingArtworkAsync()
     {
         if (Services.Online is not { } online) return;
-        foreach (var game in Games.Where(g => g.NeedsArtwork).ToList())
+        var missing = Games.Where(g => g.NeedsArtwork).ToList();
+        using var slots = new SemaphoreSlim(4); // 4 jeux à la fois
+        var offline = false;
+        await Task.WhenAll(missing.Select(async game =>
         {
+            await slots.WaitAsync();
             try
             {
+                if (offline) return;
                 await online.FetchAsync(game.Game);
                 game.ArtworkChanged();
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
             {
-                return; // hors ligne : on réessaiera au prochain démarrage
+                offline = true; // hors ligne : on réessaiera au prochain démarrage
             }
-        }
+            finally
+            {
+                slots.Release();
+            }
+        }));
     }
 
     /// <summary>Reconstruit les tuiles à partir de la bibliothèque, en gardant les mêmes objets quand c'est possible.</summary>
