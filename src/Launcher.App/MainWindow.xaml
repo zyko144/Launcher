@@ -15,9 +15,9 @@
 
         <!-- Barre latérale -->
         <Border Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
-            <DockPanel Margin="16,24,16,16">
+            <DockPanel Margin="0,24,0,16">
                 <!-- Nom « Pulse » : le P est celui du logo (barre détachée de la boucle), le reste en texte -->
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,0,0,28">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="28,4,0,32">
                     <Canvas Width="15.5" Height="19" VerticalAlignment="Center" Margin="0,2,0,0" SnapsToDevicePixels="False">
                         <Line X1="1.5" Y1="1.5" X2="1.5" Y2="17.2" Stroke="{StaticResource TextBrush}" StrokeThickness="2.8"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
@@ -27,7 +27,7 @@
                     <TextBlock Text="ulse" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Margin="1,0,0,0" />
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Bottom">
+                <StackPanel DockPanel.Dock="Bottom" Margin="16,0">
                     <!-- Nouvelle version -->
                     <Border Background="{StaticResource InfoBgBrush}" BorderBrush="{StaticResource AccentDarkBrush}" BorderThickness="1"
                             CornerRadius="10" Padding="12,10" Margin="0,0,0,12"
@@ -98,12 +98,12 @@
             </Border>
             <!-- Les trois pages restent créées : changer d'onglet ne fait qu'afficher / masquer. -->
             <Grid>
-                <views:HomeView DataContext="{Binding Home}"
+                <views:HomeView DataContext="{Binding Home}" Style="{StaticResource PageHost}"
                                 Visibility="{Binding DataContext.IsHome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
                 <!-- Créées à la première visite (MainWindow.xaml.cs), pour un démarrage plus rapide -->
-                <ContentControl x:Name="LibraryHost" Focusable="False"
+                <ContentControl x:Name="LibraryHost" Focusable="False" Style="{StaticResource PageHost}"
                                 Visibility="{Binding IsLibrary, Converter={StaticResource BoolToVisible}}" />
-                <ContentControl x:Name="ControllerHost" Focusable="False"
+                <ContentControl x:Name="ControllerHost" Focusable="False" Style="{StaticResource PageHost}"
                                 Visibility="{Binding IsController, Converter={StaticResource BoolToVisible}}" />
             </Grid>
         </DockPanel>

@@ -11,7 +11,10 @@
 
     <!-- Tuile de jeu : affiche, titre, boutique. Au survol : Jouer et favori. -->
     <DataTemplate x:Key="GameTile">
-        <Grid x:Name="root" Width="168" Margin="0,0,16,20" Background="Transparent" ToolTip="{Binding Title}">
+        <Grid x:Name="root" Width="168" Margin="0,0,16,20" Background="Transparent" ToolTip="{Binding Title}" RenderTransformOrigin="0.5,0.4">
+            <Grid.RenderTransform>
+                <ScaleTransform x:Name="zoom" />
+            </Grid.RenderTransform>
             <Grid.RowDefinitions>
                 <RowDefinition Height="252" />
                 <RowDefinition Height="Auto" />
@@ -33,7 +36,13 @@
                            Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisible}}" />
             </Grid>
 
-            <Border x:Name="overlay" CornerRadius="10" Background="#A6101113" Visibility="Collapsed">
+            <Border x:Name="overlay" CornerRadius="10" Visibility="Collapsed" BorderBrush="#40FFFFFF" BorderThickness="1">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#40101113" Offset="0" />
+                        <GradientStop Color="#D9101113" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
                 <Grid>
                     <Button Style="{StaticResource IconButton}" Command="{Binding ToggleFavoriteCommand}"
                             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" ToolTip="Favori">
@@ -52,7 +61,7 @@
                         </TextBlock>
                     </Button>
                     <Button Style="{StaticResource PrimaryButton}" Command="{Binding PlayCommand}" Content="{Binding ActionLabel}"
-                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="12,0,12,12" />
                 </Grid>
             </Border>
 
@@ -64,6 +73,27 @@
         <DataTemplate.Triggers>
             <DataTrigger Binding="{Binding IsMouseOver, ElementName=root}" Value="True">
                 <Setter TargetName="overlay" Property="Visibility" Value="Visible" />
+                <Setter TargetName="poster" Property="Effect">
+                    <Setter.Value>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.55" Color="Black" />
+                    </Setter.Value>
+                </Setter>
+                <DataTrigger.EnterActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="zoom" Storyboard.TargetProperty="ScaleX" To="1.04" Duration="0:0:0.14" />
+                            <DoubleAnimation Storyboard.TargetName="zoom" Storyboard.TargetProperty="ScaleY" To="1.04" Duration="0:0:0.14" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </DataTrigger.EnterActions>
+                <DataTrigger.ExitActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="zoom" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14" />
+                            <DoubleAnimation Storyboard.TargetName="zoom" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </DataTrigger.ExitActions>
             </DataTrigger>
             <DataTrigger Binding="{Binding IsInstalled}" Value="False">
                 <Setter TargetName="poster" Property="Opacity" Value="0.45" />

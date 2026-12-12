@@ -19,13 +19,21 @@
             </Border>
 
             <!-- Bannière : reprendre le dernier jeu -->
-            <Border Height="380" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Margin="0,0,16,36"
+            <Border Height="400" CornerRadius="16" ClipToBounds="True" Background="{StaticResource SurfaceBrush}" Margin="0,0,16,36"
                     Visibility="{Binding HasFeatured, Converter={StaticResource BoolToVisible}}">
                 <Grid>
                     <Border CornerRadius="14">
                         <Border.Background>
                             <ImageBrush conv:AsyncImage.Width="1280" conv:AsyncImage.Path="{Binding Featured.HeroPath}"
                                         Stretch="UniformToFill" AlignmentY="Top" />
+                        </Border.Background>
+                    </Border>
+                    <Border CornerRadius="14">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#00101113" Offset="0.45" />
+                                <GradientStop Color="#CC101113" Offset="1" />
+                            </LinearGradientBrush>
                         </Border.Background>
                     </Border>
                     <Border CornerRadius="14">
