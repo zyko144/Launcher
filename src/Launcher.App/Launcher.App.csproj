@@ -10,9 +10,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Launcher.App</RootNamespace>
-    <AssemblyName>PCGamingLauncher</AssemblyName>
-    <!-- Nom de l'appli à définir : changer ici et dans MainWindow.xaml -->
-    <Product>PC Gaming Launcher</Product>
+    <AssemblyName>Pulse</AssemblyName>
+    <ApplicationIcon>Assets\pulse.ico</ApplicationIcon>
+    <Product>Pulse</Product>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,6 +22,11 @@
     <!-- Pas d'usings Windows Forms implicites : conflits de noms avec WPF (Application, Button…) -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\pulse.png" />
+    <Resource Include="Assets\pulse.ico" />
   </ItemGroup>
 
   <ItemGroup>

@@ -10,7 +10,7 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(Action open, Action toggleController, Func<bool> controllerActive, Action quit)
     {
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Ouvrir le launcher", null, (_, _) => open());
+        menu.Items.Add("Ouvrir Pulse", null, (_, _) => open());
         var controller = new Forms.ToolStripMenuItem("Manette virtuelle", null, (_, _) => toggleController());
         menu.Items.Add(controller);
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -20,7 +20,7 @@ internal sealed class TrayIcon : IDisposable
         _icon = new Forms.NotifyIcon
         {
             Icon = (Environment.ProcessPath is { } exe ? System.Drawing.Icon.ExtractAssociatedIcon(exe) : null) ?? System.Drawing.SystemIcons.Application,
-            Text = "PC Gaming Launcher",
+            Text = "Pulse",
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -30,7 +30,7 @@ internal sealed class TrayIcon : IDisposable
         };
     }
 
-    public void Notify(string text) => _icon.ShowBalloonTip(4000, "PC Gaming Launcher", text, Forms.ToolTipIcon.None);
+    public void Notify(string text) => _icon.ShowBalloonTip(4000, "Pulse", text, Forms.ToolTipIcon.None);
 
     public void Dispose()
     {

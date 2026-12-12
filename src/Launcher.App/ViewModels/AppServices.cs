@@ -15,7 +15,9 @@ public sealed record AppServices(
     Func<string?> PickExecutable,
     Launcher.Integrations.OnlineArtwork? Online = null,
     Launcher.Core.Settings.SettingsStore? Settings = null,
-    Action<bool>? SetRunAtStartup = null);
+    Action<bool>? SetRunAtStartup = null,
+    Func<CancellationToken, Task<Launcher.Integrations.UpdateInfo?>>? CheckUpdate = null,
+    Func<Launcher.Integrations.UpdateInfo, IProgress<double>, Task>? InstallUpdate = null);
 
 /// <summary>Un choix dans une liste déroulante : la valeur et son libellé affiché.</summary>
 public sealed record Option<T>(T Value, string Label)

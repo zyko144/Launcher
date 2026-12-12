@@ -235,3 +235,47 @@ public class EpicCatalogTests
         Assert.Empty(Launcher.Integrations.Epic.EpicCatalog.Parse("n'importe quoi").UrlsFor(G("AlanWake2", "Alan Wake 2")));
     }
 }
+
+public class UpdaterTests
+{
+    private const string Release = """
+        {"target_commitish":"098c1a69e686dae1bd102979da3fdf16bcd1c6e9","assets":[
+          {"name":"notes.txt","size":3,"browser_download_url":"https://x/notes.txt"},
+          {"name":"Pulse.exe","size":173555092,"digest":"sha256:ae68","browser_download_url":"https://github.com/zyko144/Launcher/releases/download/dernier/Pulse.exe"}]}
+        """;
+
+    [Fact]
+    public void Newer_release_is_an_update_same_commit_is_not()
+    {
+        var update = Launcher.Integrations.AppUpdater.Parse(Release, "5f89f46aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        Assert.NotNull(update);
+        Assert.Equal("ae68", update!.Sha256);
+        Assert.Equal(173555092, update.Size);
+        Assert.EndsWith("Pulse.exe", update.DownloadUrl);
+        Assert.Null(Launcher.Integrations.AppUpdater.Parse(Release, "098c1a69e686dae1bd102979da3fdf16bcd1c6e9"));
+        Assert.Null(Launcher.Integrations.AppUpdater.Parse(Release, "098c1a6")); // commit court
+        Assert.Null(Launcher.Integrations.AppUpdater.Parse("{}", "abc1234"));
+    }
+
+    [Fact]
+    public void Download_is_checked_against_github_digest()
+    {
+        var bytes = new byte[5000];
+        new Random(1).NextBytes(bytes);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var dir = Path.Combine(Path.GetTempPath(), "upd-" + Guid.NewGuid().ToString("N"));
+        var updater = new Launcher.Integrations.AppUpdater(new HttpClient(new Fixed(bytes)));
+
+        var ok = updater.DownloadAsync(new("abc1234", "https://x/Pulse.exe", bytes.Length, hash), dir).GetAwaiter().GetResult();
+        Assert.Equal(bytes.Length, new FileInfo(ok).Length);
+        Assert.Throws<InvalidDataException>(() => updater.DownloadAsync(new("abc1234", "https://x/Pulse.exe", bytes.Length, new string('0', 64)), dir).GetAwaiter().GetResult());
+        Assert.Throws<InvalidDataException>(() => updater.DownloadAsync(new("abc1234", "https://x/Pulse.exe", bytes.Length + 1, null), dir).GetAwaiter().GetResult());
+        Directory.Delete(dir, true);
+    }
+
+    private sealed class Fixed(byte[] body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(body) });
+    }
+}

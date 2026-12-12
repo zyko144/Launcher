@@ -1,4 +1,4 @@
-# PC Gaming Launcher
+# Pulse
 
 Launcher Windows (C#, .NET 10, WPF) avec un Controller Hub dont les zones mortes reproduisent celles de Steam Input.
 

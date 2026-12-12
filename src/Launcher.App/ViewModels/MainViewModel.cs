@@ -20,6 +20,7 @@ public sealed class MainViewModel : ObservableObject
         Settings = new SettingsViewModel(services);
         Controller = new ControllerHubViewModel(this);
         RefreshCommand = new RelayCommand(async () => await RefreshAsync(), () => !IsBusy);
+        UpdateCommand = new RelayCommand(async () => await UpdateAsync(), () => UpdateAvailable && !_isUpdating);
         RefreshEntries(); // la dernière liste connue s'affiche tout de suite
     }
 
@@ -28,6 +29,64 @@ public sealed class MainViewModel : ObservableObject
     public LibraryViewModel Library { get; }
     public ControllerHubViewModel Controller { get; }
     public SettingsViewModel Settings { get; }
+
+    // --- Mises à jour --------------------------------------------------------
+
+    private Launcher.Integrations.UpdateInfo? _update;
+    private string _updateText = "";
+    private bool _isUpdating;
+
+    public bool UpdateAvailable => _update is not null;
+    public string UpdateText { get => _updateText; private set => Set(ref _updateText, value); }
+    public RelayCommand UpdateCommand { get; private set; } = null!;
+
+    /// <summary>Cherche une nouvelle version peu après le démarrage, puis toutes les 6 heures.</summary>
+    public async void StartUpdateWatch()
+    {
+        if (Services.CheckUpdate is not { } check) return;
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(6));
+        do
+        {
+            if (_update is null && !_isUpdating)
+            {
+                try
+                {
+                    _update = await check(CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                {
+                    // hors ligne : on réessaiera
+                }
+                if (_update is not null)
+                {
+                    UpdateText = "Nouvelle version disponible";
+                    OnPropertyChanged(nameof(UpdateAvailable));
+                    UpdateCommand.RaiseCanExecuteChanged();
+                }
+            }
+        }
+        while (await timer.WaitForNextTickAsync());
+    }
+
+    private async Task UpdateAsync()
+    {
+        if (_update is not { } update || Services.InstallUpdate is not { } install || _isUpdating) return;
+        _isUpdating = true;
+        UpdateCommand.RaiseCanExecuteChanged();
+        Controller.FlushSave();
+        var progress = new Progress<double>(p => UpdateText = $"Téléchargement {p * 100:F0} %");
+        try
+        {
+            await install(update, progress); // l'appli redémarre à la fin
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            UpdateText = "Échec : " + ex.Message;
+            _isUpdating = false;
+            UpdateCommand.RaiseCanExecuteChanged();
+        }
+    }
 
     // --- Manette : nom, batterie, activation automatique ------------------
 

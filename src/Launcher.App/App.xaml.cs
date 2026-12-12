@@ -40,11 +40,18 @@ public partial class App : Application
         var dataDir = _dataDir = demo is null ? _dataDir : Path.Combine(demo, "data");
         _capturing = captures is not null || perf is not null;
         bool minimized = e.Args.Contains("--minimized");
+        bool updated = e.Args.Contains("--updated");
 
         // Une seule instance : relancer l'appli (ou le raccourci) rouvre la fenêtre existante.
         if (demo is null)
         {
             _instance = new Mutex(true, "PCGamingLauncher.Instance", out bool first);
+            if (!first && updated)
+            {
+                // Après une mise à jour, l'ancienne version est en train de se fermer : on l'attend.
+                try { first = _instance.WaitOne(TimeSpan.FromSeconds(15)); }
+                catch (AbandonedMutexException) { first = true; }
+            }
             if (!first)
             {
                 try { EventWaitHandle.OpenExisting("PCGamingLauncher.Show").Set(); }
@@ -59,6 +66,11 @@ public partial class App : Application
             }) { IsBackground = true, Name = "Instance unique" }.Start();
         }
         _settings = new SettingsStore(Path.Combine(dataDir, "settings.json"));
+        if (Environment.ProcessPath is { } self)
+        {
+            try { File.Delete(self + ".old"); } // reste d'une mise à jour
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         if (_settings.Current.StartWithWindows && demo is null) SetRunAtStartup(true); // l'exe a pu être déplacé
         var steamPath = demo is null ? SteamScanner.FindSteamPath() : Path.Combine(demo, "Steam");
         var epicPath = demo is null ? EpicScanner.DefaultManifestsPath : Path.Combine(demo, "Epic", "Manifests");
@@ -67,7 +79,11 @@ public partial class App : Application
         _controller = new ControllerService(() => new ViGEmXbox360Output());
         var profiles = new ProfileStore(Path.Combine(dataDir, "controller.json"));
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("PCGamingLauncher/0.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Pulse/0.1");
+        var updater = new AppUpdater(http);
+        // Mises à jour seulement pour le .exe publié (un seul fichier), pas en développement ni en démo.
+        var commit = AppUpdater.CurrentCommit();
+        bool canUpdate = demo is null && commit is not null && string.IsNullOrEmpty(typeof(App).Assembly.Location) && Environment.ProcessPath is not null;
         var epicCatalog = EpicCatalog.Load(demo is null ? EpicCatalog.DefaultPath : Path.Combine(demo, "Epic", "catcache.bin"));
         var online = new OnlineArtwork(http, Path.Combine(dataDir, "images"), epicCatalog.UrlsFor);
 
@@ -82,7 +98,9 @@ public partial class App : Application
             PickExecutable,
             online,
             _settings,
-            demo is null ? SetRunAtStartup : null);
+            demo is null ? SetRunAtStartup : null,
+            canUpdate ? ct => updater.CheckAsync(commit!, ct) : null,
+            canUpdate ? async (info, progress) => InstallUpdate(await updater.DownloadAsync(info, Path.Combine(dataDir, "mise-a-jour"), progress)) : null);
 
         var main = new MainViewModel(services);
         MainWindow = new MainWindow { DataContext = main };
@@ -93,11 +111,44 @@ public partial class App : Application
         {
             _tray = new TrayIcon(ShowMain, () => main.Controller.ToggleCommand.Execute(null), () => _controller.IsRunning, Quit);
             main.StartControllerWatch();
+            main.StartUpdateWatch();
+            if (updated) _tray.Notify("Pulse a été mis à jour.");
         }
         if (!minimized) MainWindow.Show(); // --minimized : démarrage avec Windows, seulement l'icône
         await main.RefreshAsync();
         if (captures is not null) await Captures.TakeAsync((MainWindow)MainWindow, main, captures);
         else if (perf is not null) await Perf.RunAsync(MainWindow, main, perf);
+    }
+
+    /// <summary>
+    /// Remplace l'exe en cours par la nouvelle version puis redémarre.
+    /// Windows permet de renommer un exe qui tourne : l'ancien devient « Pulse.exe.old » (effacé au prochain démarrage).
+    /// </summary>
+    private void InstallUpdate(string newExe)
+    {
+        var current = Environment.ProcessPath!;
+        var old = current + ".old";
+        try
+        {
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(current, old);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("impossible de remplacer Pulse.exe dans ce dossier. Mets Pulse.exe dans un dossier à toi (ex. Documents) puis réessaie.");
+        }
+        try
+        {
+            File.Move(newExe, current);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            File.Move(old, current); // on remet l'ancienne version
+            throw new InvalidOperationException("la nouvelle version n'a pas pu être mise en place : " + ex.Message);
+        }
+        (MainWindow?.DataContext as MainViewModel)?.Controller.FlushSave();
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(current, "--updated") { UseShellExecute = false });
+        Quit();
     }
 
     private void ShowMain()
@@ -189,7 +240,7 @@ public partial class App : Application
             return;
         }
         MessageBox.Show($"Une erreur inattendue est survenue :\n{e.Exception.Message}\n\nDétails dans {log}",
-            "PC Gaming Launcher", MessageBoxButton.OK, MessageBoxImage.Warning);
+            "Pulse", MessageBoxButton.OK, MessageBoxImage.Warning);
         e.Handled = true;
     }
 }
