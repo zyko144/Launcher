@@ -38,7 +38,9 @@ Mis à jour le 11 décembre 2026.
   - [x] Logique des écrans vérifiée hors Windows (22 vérifications) ; 54 tests au total
   - [ ] Première compilation et lancement sur Windows (le XAML ne peut pas être compilé ici)
   - [x] Optimisé (400 jeux, mesuré sur Windows) : bibliothèque 5,2 s → 0,1 s, retour sur la page 1,8 s → 4 ms, recherche 1,5 s → 45 ms, mémoire 400 → 80 Mo
-  - [x] Manettes PS5 / PS4 en direct (USB, Bluetooth)
+  - [x] Manettes PS5 / PS4 en direct (USB, Bluetooth), batterie affichée (PS5, PS4, Xbox sans fil)
+  - [x] Config manette Steam reprise toute seule au 1er lancement d'un jeu Steam (une seule fois ; « Réinitialiser » l'empêche)
+  - [x] En fond : icône près de l'horloge, fermer = cacher, lancement avec Windows (réduit), une seule instance, manette virtuelle activée dès qu'une manette est branchée (option)
   - [ ] Fiche jeu, Paramètres
 - [ ] Autres intégrations
 - [ ] Autres intégrations

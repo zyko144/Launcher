@@ -9,5 +9,8 @@ public interface IGamepadReader : IDisposable
     /// <summary>Faux quand la manette a été débranchée.</summary>
     bool IsAlive { get; }
 
+    /// <summary>Batterie, ou null pour une manette filaire ou inconnue.</summary>
+    BatteryInfo? Battery { get; }
+
     void Start();
 }

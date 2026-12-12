@@ -37,6 +37,9 @@ public sealed class ControllerService : IDisposable
     /// <summary>Nom de la manette physique lue, ou null si aucune.</summary>
     public string? ControllerName => _reader is { IsAlive: true } r ? r.Name : null;
 
+    /// <summary>Batterie de la manette lue, si elle en donne une.</summary>
+    public BatteryInfo? Battery => _reader is { IsAlive: true } r ? r.Battery : null;
+
     public event EventHandler? StateChanged;
 
     /// <summary>Remplace les réglages appliqués. Sûr pendant que la manette tourne.</summary>

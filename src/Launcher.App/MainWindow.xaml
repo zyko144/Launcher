@@ -19,6 +19,40 @@
                 <TextBlock DockPanel.Dock="Top" Text="Launcher" FontSize="20" FontWeight="SemiBold" Margin="12,0,0,28" />
 
                 <StackPanel DockPanel.Dock="Bottom">
+                    <!-- Manette : nom, batterie, active ou non -->
+                    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="10" Padding="12,10" Margin="0,0,0,12">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Text="&#xE7FC;" FontFamily="{StaticResource IconFont}" FontSize="18" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ControllerActive}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <StackPanel>
+                                <TextBlock Text="{Binding ControllerLabel}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding ControllerLabel}" />
+                                <TextBlock Text="{Binding BatteryText}" FontSize="12" Margin="0,2,0,0"
+                                           Visibility="{Binding HasBattery, Converter={StaticResource BoolToVisible}}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding BatteryLow}" Value="True">
+                                                    <Setter Property="Foreground" Value="#FF6B6B" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                     <Button Style="{StaticResource SecondaryButton}" Command="{Binding RefreshCommand}" HorizontalAlignment="Stretch">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE72C;" FontFamily="{StaticResource IconFont}" Margin="0,1,8,0" />

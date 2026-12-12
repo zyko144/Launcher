@@ -30,9 +30,11 @@ public sealed class ControllerHubViewModel : ObservableObject
         ToggleCommand = new RelayCommand(Toggle);
         ImportSteamCommand = new RelayCommand(ImportSteam, () => SelectedGame?.Platform == GamePlatform.Steam);
         ResetCommand = new RelayCommand(Reset);
+        _main.Services.Controller.StateChanged += (_, _) => RefreshState();
         LoadTarget();
     }
 
+    public SettingsViewModel Settings => _main.Settings;
     public StickViewModel Left { get; }
     public StickViewModel Right { get; }
     public RelayCommand ToggleCommand { get; }
@@ -173,12 +175,20 @@ public sealed class ControllerHubViewModel : ObservableObject
         }
     }
 
+    private void RefreshState()
+    {
+        OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(ToggleLabel));
+        OnPropertyChanged(nameof(StatusText));
+    }
+
     private void Toggle()
     {
         var controller = _main.Services.Controller;
         if (controller.IsRunning)
         {
             controller.Stop();
+            _main.UserStoppedController = true; // l'activation auto ne la rallume pas tout de suite
             Message = "";
         }
         else
@@ -193,6 +203,7 @@ public sealed class ControllerHubViewModel : ObservableObject
             try
             {
                 controller.Start();
+                _main.UserStoppedController = false;
                 Message = "Pense à masquer ta manette physique avec HidHide (et à autoriser ce launcher dans HidHide), sinon le jeu voit deux manettes.";
             }
             catch (InvalidOperationException ex)
@@ -208,31 +219,27 @@ public sealed class ControllerHubViewModel : ObservableObject
     private void ImportSteam()
     {
         if (SelectedGame is not { } game) return;
-        var files = SteamConfigLocator.FindConfigs(_main.Services.SteamPath, game.Game.PlatformGameId);
-        if (files.Count == 0)
+        var result = SteamProfileImport.TryImport(_main.Services.SteamPath, game.Game);
+        if (result.Profile is not { } profile)
         {
-            Message = $"Aucune config manette Steam trouvée pour {game.Title}. Ouvre une fois la config manette du jeu dans Steam puis réessaie.";
-            return;
-        }
-        SteamConfigImport import;
-        try
-        {
-            import = SteamControllerImport.ImportFile(files[0]);
-        }
-        catch (Exception ex) when (ex is IOException or FormatException or UnauthorizedAccessException)
-        {
-            Message = "Config Steam illisible : " + ex.Message;
+            Message = result.Problem ?? "";
             return;
         }
         _loading = true;
-        if (import.LeftStick is { } l) Left.Load(l.Settings);
-        if (import.RightStick is { } r) Right.Load(r.Settings);
+        Left.Load(profile.LeftStick);
+        Right.Load(profile.RightStick);
         _loading = false;
         SaveAndApply();
-        var unmapped = (import.LeftStick?.UnmappedKeys ?? []).Concat(import.RightStick?.UnmappedKeys ?? []).Distinct().ToList();
-        Message = unmapped.Count == 0
+        _main.Services.Profiles.MarkAutoImported(game.Id);
+        Message = result.Unmapped.Count == 0
             ? $"Réglages Steam de {game.Title} importés."
-            : $"Réglages Steam importés, sauf : {string.Join(", ", unmapped)} (pas encore traduits).";
+            : $"Réglages Steam importés, sauf : {string.Join(", ", result.Unmapped)} (pas encore traduits).";
+    }
+
+    /// <summary>Recharge le profil affiché (il a pu changer ailleurs, ex. reprise auto au lancement).</summary>
+    public void ReloadIfShowing(string gameId)
+    {
+        if (_target.Value == gameId) LoadTarget();
     }
 
     private void Reset()
@@ -240,6 +247,7 @@ public sealed class ControllerHubViewModel : ObservableObject
         if (_target.Value is { } gameId)
         {
             _main.Services.Profiles.RemoveGameProfile(gameId);
+            _main.Services.Profiles.MarkAutoImported(gameId); // ne pas reprendre la config Steam au prochain lancement
             Message = "Ce jeu reprend le profil par défaut.";
         }
         else

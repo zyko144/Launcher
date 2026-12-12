@@ -86,3 +86,43 @@ public class PlayStationTests
         Assert.False(PlayStationReport.TryParse(new byte[] { 0x01, 2, 3 }, PlayStationModel.DualSense, out _));
     }
 }
+
+public class BatteryTests
+{
+    [Fact]
+    public void DualSense_battery_usb_and_bluetooth()
+    {
+        var usb = new byte[64];
+        usb[0] = 0x01;
+        usb[53] = 0x07; // 7/10, sur batterie
+        Assert.True(PlayStationBattery.TryParse(usb, PlayStationModel.DualSense, out var b));
+        Assert.Equal(new BatteryInfo(75, false), b);
+        usb[53] = 0x14; // en charge, 4/10
+        PlayStationBattery.TryParse(usb, PlayStationModel.DualSense, out b);
+        Assert.Equal(new BatteryInfo(45, true), b);
+        usb[53] = 0x20; // pleine
+        PlayStationBattery.TryParse(usb, PlayStationModel.DualSense, out b);
+        Assert.Equal(new BatteryInfo(100, false), b);
+
+        var bt = new byte[78];
+        bt[0] = 0x31;
+        bt[54] = 0x0A; // 10/10
+        Assert.True(PlayStationBattery.TryParse(bt, PlayStationModel.DualSense, out b));
+        Assert.Equal(100, b.Percent);
+        bt[54] = 0xF0; // état inconnu
+        Assert.False(PlayStationBattery.TryParse(bt, PlayStationModel.DualSense, out _));
+    }
+
+    [Fact]
+    public void DualShock4_battery()
+    {
+        var usb = new byte[64];
+        usb[0] = 0x01;
+        usb[30] = 0x1B; // câble branché, pleine
+        Assert.True(PlayStationBattery.TryParse(usb, PlayStationModel.DualShock4, out var b));
+        Assert.Equal(new BatteryInfo(100, false), b);
+        usb[30] = 0x03;
+        PlayStationBattery.TryParse(usb, PlayStationModel.DualShock4, out b);
+        Assert.Equal(new BatteryInfo(35, false), b);
+    }
+}

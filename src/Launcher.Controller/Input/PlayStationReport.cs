@@ -89,3 +89,40 @@ public static class PlayStationReport
     /// <summary>Même chose, sens inversé (axes verticaux) ; 128 reste le centre exact.</summary>
     public static short Axis8Inverted(byte v) => (short)Math.Clamp(-(int)Axis8(v), short.MinValue, short.MaxValue);
 }
+
+/// <summary>Niveau de batterie d'une manette sans fil.</summary>
+public readonly record struct BatteryInfo(int Percent, bool Charging);
+
+public static class PlayStationBattery
+{
+    /// <summary>
+    /// Lit la batterie dans un rapport d'entrée (octet d'état, même disposition que le pilote hid-playstation de Linux).
+    /// DualSense : octet 53 en USB, 54 en Bluetooth. DualShock 4 : 30 en USB, 32 en Bluetooth.
+    /// </summary>
+    public static bool TryParse(ReadOnlySpan<byte> report, PlayStationModel model, out BatteryInfo battery)
+    {
+        battery = default;
+        if (report.Length == 0) return false;
+        byte id = report[0];
+        if (model == PlayStationModel.DualShock4)
+        {
+            int at = id == 0x01 ? 30 : id == 0x11 ? 32 : -1;
+            if (at < 0 || report.Length <= at) return false;
+            int level = report[at] & 0x0F;
+            bool cable = (report[at] & 0x10) != 0;
+            battery = cable && level >= 11 ? new BatteryInfo(100, false) : new BatteryInfo(Math.Min(level * 10 + 5, 100), cable);
+            return true;
+        }
+        int pos = id == 0x01 && report.Length >= 64 ? 53 : id == 0x31 && report.Length > 54 ? 54 : -1;
+        if (pos < 0) return false;
+        int capacity = report[pos] & 0x0F, status = report[pos] >> 4;
+        battery = status switch
+        {
+            0 => new BatteryInfo(Math.Min(capacity * 10 + 5, 100), false),
+            1 => new BatteryInfo(Math.Min(capacity * 10 + 5, 100), true),
+            2 => new BatteryInfo(100, false), // pleine
+            _ => default,
+        };
+        return status <= 2;
+    }
+}

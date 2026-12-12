@@ -188,6 +188,19 @@
                 </StackPanel>
             </Border>
 
+            <!-- Fonctionnement en fond -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                <StackPanel>
+                    <TextBlock Text="Fonctionnement" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <WrapPanel>
+                        <CheckBox Content="Lancer avec Windows" IsChecked="{Binding Settings.StartWithWindows}" Margin="0,10,28,0" />
+                        <CheckBox Content="Rester actif en fond quand je ferme la fenêtre" IsChecked="{Binding Settings.KeepRunningInBackground}" Margin="0,10,28,0" />
+                        <CheckBox Content="Activer la manette virtuelle dès qu'une manette est branchée" IsChecked="{Binding Settings.AutoActivateController}" Margin="0,10,28,0" />
+                        <CheckBox Content="Reprendre la config manette Steam au 1er lancement d'un jeu" IsChecked="{Binding Settings.AutoImportSteamProfiles}" Margin="0,10,0,0" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Les deux joysticks -->
             <Grid>
                 <Grid.ColumnDefinitions>

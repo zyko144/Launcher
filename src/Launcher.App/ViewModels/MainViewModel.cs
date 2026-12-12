@@ -17,6 +17,7 @@ public sealed class MainViewModel : ObservableObject
         Services = services;
         Home = new HomeViewModel(this);
         Library = new LibraryViewModel(this);
+        Settings = new SettingsViewModel(services);
         Controller = new ControllerHubViewModel(this);
         RefreshCommand = new RelayCommand(async () => await RefreshAsync(), () => !IsBusy);
         RefreshEntries(); // la dernière liste connue s'affiche tout de suite
@@ -26,6 +27,67 @@ public sealed class MainViewModel : ObservableObject
     public HomeViewModel Home { get; }
     public LibraryViewModel Library { get; }
     public ControllerHubViewModel Controller { get; }
+    public SettingsViewModel Settings { get; }
+
+    // --- Manette : nom, batterie, activation automatique ------------------
+
+    private string _controllerLabel = "Aucune manette";
+    private string _batteryText = "";
+    private bool _batteryLow;
+    private bool? _driverInstalled;
+
+    /// <summary>Vrai si l'utilisateur a coupé la manette virtuelle : l'activation auto attend qu'il la rallume ou rebranche la manette.</summary>
+    public bool UserStoppedController { get; set; }
+
+    public string ControllerLabel { get => _controllerLabel; private set => Set(ref _controllerLabel, value); }
+    public string BatteryText { get => _batteryText; private set { if (Set(ref _batteryText, value)) OnPropertyChanged(nameof(HasBattery)); } }
+    public bool HasBattery => _batteryText.Length > 0;
+    public bool BatteryLow { get => _batteryLow; private set => Set(ref _batteryLow, value); }
+    public bool ControllerActive => Services.Controller.IsRunning;
+
+    /// <summary>Surveille la manette chaque seconde (nom, batterie, activation auto). Tourne aussi fenêtre cachée.</summary>
+    public async void StartControllerWatch()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        bool wasConnected = false;
+        do
+        {
+            var controller = Services.Controller;
+            bool connected = controller.EnsureReading();
+            if (connected && !wasConnected) UserStoppedController = false; // manette rebranchée
+            wasConnected = connected;
+
+            if (connected && Settings.AutoActivateController && !controller.IsRunning && !UserStoppedController)
+            {
+                _driverInstalled ??= controller.IsVirtualDriverInstalled();
+                if (_driverInstalled == true)
+                {
+                    try
+                    {
+                        controller.Start();
+                        Status = "Manette virtuelle activée automatiquement.";
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                }
+            }
+
+            ControllerLabel = controller.ControllerName ?? "Aucune manette";
+            if (controller.Battery is { } b)
+            {
+                BatteryText = b.Charging ? $"{b.Percent} % · en charge" : $"{b.Percent} %";
+                BatteryLow = !b.Charging && b.Percent <= 20;
+            }
+            else
+            {
+                BatteryText = "";
+                BatteryLow = false;
+            }
+            OnPropertyChanged(nameof(ControllerActive));
+        }
+        while (await timer.WaitForNextTickAsync());
+    }
     public RelayCommand RefreshCommand { get; }
     public IReadOnlyList<GameViewModel> Games { get; private set; } = [];
 
@@ -141,12 +203,27 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Lance le jeu par sa boutique, applique son profil manette et compte le temps de jeu.</summary>
     public async void Launch(GameViewModel game)
     {
+        string extra = "";
+        // Premier lancement d'un jeu Steam sans profil : on reprend sa config manette Steam.
+        if (Settings.AutoImportSteamProfiles && game.Platform == GamePlatform.Steam
+            && !Services.Profiles.HasGameProfile(game.Id) && !Services.Profiles.WasAutoImported(game.Id))
+        {
+            var import = SteamProfileImport.TryImport(Services.SteamPath, game.Game);
+            if (import.Profile is { } imported)
+            {
+                Services.Profiles.SetGameProfile(game.Id, imported);
+                Services.Profiles.MarkAutoImported(game.Id);
+                Controller.ReloadIfShowing(game.Id);
+                game.Entry = game.Entry; // badge « profil manette »
+                extra = " · réglages manette Steam repris";
+            }
+        }
         try
         {
             if (Services.Controller.IsRunning)
                 Services.Controller.ApplyProfile(Services.Profiles.ProfileFor(game.Id));
             Services.LaunchGame(game.Game);
-            Status = $"Lancement de {game.Title}…";
+            Status = $"Lancement de {game.Title}…{extra}";
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception or ArgumentException)
         {

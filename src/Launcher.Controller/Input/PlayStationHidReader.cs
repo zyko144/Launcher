@@ -44,6 +44,10 @@ public sealed class PlayStationHidReader : IGamepadReader
     public string Name { get; }
     public bool IsAlive => _alive;
 
+    private volatile int _battery = -1; // pourcentage, +1000 si en charge, -1 inconnu
+
+    public BatteryInfo? Battery => _battery < 0 ? null : new BatteryInfo(_battery % 1000, _battery >= 1000);
+
     /// <summary>Ouvre la première manette PlayStation trouvée, ou null s'il n'y en a pas.</summary>
     public static PlayStationHidReader? TryOpen(XInputReader.StateHandler onState)
     {
@@ -104,8 +108,11 @@ public sealed class PlayStationHidReader : IGamepadReader
             {
                 int read = stream.Read(buffer, 0, buffer.Length); // attend le prochain rapport
                 if (read <= 0) break;
-                if (PlayStationReport.TryParse(buffer.AsSpan(0, read), _model, out var state))
+                var report = buffer.AsSpan(0, read);
+                if (PlayStationReport.TryParse(report, _model, out var state))
                     _onState(in state, Stopwatch.GetTimestamp());
+                if (PlayStationBattery.TryParse(report, _model, out var battery))
+                    _battery = battery.Percent + (battery.Charging ? 1000 : 0);
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)

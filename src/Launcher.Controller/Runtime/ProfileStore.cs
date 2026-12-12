@@ -49,6 +49,14 @@ public sealed class ProfileStore
         Save();
     }
 
+    /// <summary>Vrai si la config Steam de ce jeu a déjà été reprise (ou refusée) : on ne la reprend plus toute seule.</summary>
+    public bool WasAutoImported(string gameId) => _data.AutoImported.Contains(gameId);
+
+    public void MarkAutoImported(string gameId)
+    {
+        if (_data.AutoImported.Add(gameId)) Save();
+    }
+
     public void RemoveGameProfile(string gameId)
     {
         if (_data.Games.Remove(gameId)) Save();
@@ -82,5 +90,6 @@ public sealed class ProfileStore
         public int Version { get; set; } = 1;
         public ControllerProfile Default { get; set; } = new() { Name = "Par défaut" };
         public Dictionary<string, ControllerProfile> Games { get; set; } = new();
+        public HashSet<string> AutoImported { get; set; } = new();
     }
 }

@@ -25,6 +25,28 @@ public sealed class XInputReader : IGamepadReader
 
     public bool IsAlive => _alive;
 
+    /// <summary>Batterie d'une manette Xbox sans fil (4 niveaux côté Windows), null si filaire.</summary>
+    public BatteryInfo? Battery
+    {
+        get
+        {
+            try
+            {
+                if (NativeMethods.XInputGetBatteryInformation(_slot, 0, out var info) != 0) return null;
+                return info.BatteryType switch
+                {
+                    1 => new BatteryInfo(100, true), // filaire
+                    2 or 3 => new BatteryInfo(info.BatteryLevel switch { 0 => 5, 1 => 33, 2 => 66, _ => 100 }, false),
+                    _ => null,
+                };
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return null;
+            }
+        }
+    }
+
     public XInputReader(uint slot, StateHandler onState)
     {
         if (slot > 3) throw new ArgumentOutOfRangeException(nameof(slot), "XInput gère les emplacements 0 à 3.");
@@ -132,6 +154,16 @@ public sealed class XInputReader : IGamepadReader
 
         [DllImport("xinput1_4.dll")]
         public static extern uint XInputGetState(uint dwUserIndex, out XINPUT_STATE pState);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct XINPUT_BATTERY_INFORMATION
+        {
+            public byte BatteryType;
+            public byte BatteryLevel;
+        }
+
+        [DllImport("xinput1_4.dll")]
+        public static extern uint XInputGetBatteryInformation(uint dwUserIndex, byte devType, out XINPUT_BATTERY_INFORMATION info);
 
         [DllImport("winmm.dll")]
         public static extern uint timeBeginPeriod(uint uPeriod);
