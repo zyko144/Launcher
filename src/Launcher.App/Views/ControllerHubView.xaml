@@ -1,6 +1,7 @@
 <UserControl x:Class="Launcher.App.Views.ControllerHubView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:Launcher.App.Controls">
     <UserControl.Resources>
 
         <!-- Un réglage à curseur : libellé, valeur à droite, curseur. -->
@@ -13,7 +14,7 @@
 
         <!-- Carte d'un joystick, mêmes réglages et mêmes noms que Steam -->
         <DataTemplate x:Key="StickCard">
-            <Border Style="{StaticResource Card}">
+            <ctl:GlowCard>
                 <StackPanel>
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding OutputText}" Foreground="{StaticResource AccentLightBrush}" VerticalAlignment="Center" />
@@ -68,17 +69,20 @@
                             <TextBlock Style="{StaticResource FieldLabel}" Text="Type de zone morte" Margin="0,0,0,6" />
                             <ComboBox ItemsSource="{Binding ModeOptions}" SelectedItem="{Binding Mode}" DisplayMemberPath="Label" />
 
+                            <!-- Comme Steam : un seul curseur, poignée gauche « Aucune sortie », poignée droite « Sortie max » -->
                             <StackPanel IsEnabled="{Binding IsCustom}">
                                 <DockPanel>
-                                    <TextBlock Style="{StaticResource ValueText}" Text="{Binding NoOutput}" />
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Aucune sortie" />
+                                    <TextBlock Style="{StaticResource ValueText}">
+                                        <Run Text="{Binding NoOutput, Mode=OneWay}" /><Run Text="  –  " /><Run Text="{Binding MaxOutput, Mode=OneWay}" />
+                                    </TextBlock>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Zone de sortie" />
                                 </DockPanel>
-                                <Slider Minimum="0" Maximum="100" Value="{Binding NoOutput, Delay=80}" />
-                                <DockPanel>
-                                    <TextBlock Style="{StaticResource ValueText}" Text="{Binding MaxOutput}" />
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Sortie max" />
+                                <ctl:RangeSlider Minimum="0" Maximum="100" MinimumGap="6"
+                                                 LowerValue="{Binding NoOutput, Delay=60}" UpperValue="{Binding MaxOutput, Delay=60}" />
+                                <DockPanel Margin="0,2,0,0">
+                                    <TextBlock DockPanel.Dock="Right" Text="Sortie max" Style="{StaticResource Muted}" FontSize="11" />
+                                    <TextBlock Text="Aucune sortie" Style="{StaticResource Muted}" FontSize="11" />
                                 </DockPanel>
-                                <Slider Minimum="0" Maximum="100" Value="{Binding MaxOutput, Delay=80}" />
                             </StackPanel>
                             <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0">
                                 <Run Text="Zone morte sur l'échelle Steam : " /><Run Text="{Binding SteamValueText, Mode=OneWay}" />
@@ -120,7 +124,7 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
-            </Border>
+            </ctl:GlowCard>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -175,7 +179,7 @@
             </Border>
 
             <!-- Profil -->
-            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+            <ctl:GlowCard Margin="0,0,0,20">
                 <StackPanel>
                     <TextBlock Style="{StaticResource FieldLabel}" Text="Profil" Margin="0,0,0,6" />
                     <StackPanel Orientation="Horizontal">
@@ -186,10 +190,10 @@
                     </StackPanel>
                     <TextBlock Style="{StaticResource Muted}" Text="{Binding TargetHint}" Margin="0,10,0,0" />
                 </StackPanel>
-            </Border>
+            </ctl:GlowCard>
 
             <!-- Fonctionnement en fond -->
-            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+            <ctl:GlowCard Margin="0,0,0,20">
                 <StackPanel>
                     <TextBlock Text="Fonctionnement" FontWeight="SemiBold" Margin="0,0,0,4" />
                     <WrapPanel>
@@ -199,7 +203,7 @@
                         <CheckBox Content="Reprendre la config manette Steam au 1er lancement d'un jeu" IsChecked="{Binding Settings.AutoImportSteamProfiles}" Margin="0,10,0,0" />
                     </WrapPanel>
                 </StackPanel>
-            </Border>
+            </ctl:GlowCard>
 
             <!-- Les deux joysticks -->
             <Grid>

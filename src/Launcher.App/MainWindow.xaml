@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:Launcher.App.Views"
+        xmlns:ctl="clr-namespace:Launcher.App.Controls"
         Title="Pulse" Icon="/Assets/pulse.ico" Width="1440" Height="900" MinWidth="1100" MinHeight="680"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
@@ -29,17 +30,15 @@
 
                 <StackPanel DockPanel.Dock="Bottom" Margin="16,0">
                     <!-- Nouvelle version -->
-                    <Border Background="{StaticResource InfoBgBrush}" BorderBrush="{StaticResource AccentDarkBrush}" BorderThickness="1"
-                            CornerRadius="10" Padding="12,10" Margin="0,0,0,12"
-                            Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVisible}}">
+                    <ctl:GlowCard CornerRadius="10" Padding="12,10" Margin="0,0,0,12" Background="{StaticResource InfoBgBrush}"
+                                  Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVisible}}">
                         <StackPanel>
                             <TextBlock Text="{Binding UpdateText}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <Button Style="{StaticResource AccentButton}" Command="{Binding UpdateCommand}" Content="Mettre à jour" Padding="10,6" />
                         </StackPanel>
-                    </Border>
+                    </ctl:GlowCard>
                     <!-- Manette : nom, batterie, active ou non -->
-                    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                            CornerRadius="10" Padding="12,10" Margin="0,0,0,12">
+                    <ctl:GlowCard CornerRadius="10" Padding="12,10" Margin="0,0,0,12">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Left" Text="&#xE7FC;" FontFamily="{StaticResource IconFont}" FontSize="18" VerticalAlignment="Center" Margin="0,0,10,0">
                                 <TextBlock.Style>
@@ -70,7 +69,7 @@
                                 </TextBlock>
                             </StackPanel>
                         </DockPanel>
-                    </Border>
+                    </ctl:GlowCard>
                     <Button Style="{StaticResource SecondaryButton}" Command="{Binding RefreshCommand}" HorizontalAlignment="Stretch">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE72C;" FontFamily="{StaticResource IconFont}" Margin="0,1,8,0" />
@@ -98,6 +97,17 @@
             </Border>
             <!-- Les trois pages restent créées : changer d'onglet ne fait qu'afficher / masquer. -->
             <Grid>
+                <!-- Halo bleu d'ambiance en haut à droite ; il « respire » brièvement de temps en temps (MainWindow.xaml.cs) -->
+                <Ellipse x:Name="Ambient" Width="900" Height="620" HorizontalAlignment="Right" VerticalAlignment="Top"
+                         Margin="0,-360,-320,0" IsHitTestVisible="False" Opacity="0.55">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#383D8BFF" Offset="0" />
+                            <GradientStop Color="#123D8BFF" Offset="0.5" />
+                            <GradientStop Color="#003D8BFF" Offset="1" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
                 <views:HomeView DataContext="{Binding Home}" Style="{StaticResource PageHost}"
                                 Visibility="{Binding DataContext.IsHome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}" />
                 <!-- Créées à la première visite (MainWindow.xaml.cs), pour un démarrage plus rapide -->

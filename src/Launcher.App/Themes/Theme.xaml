@@ -17,6 +17,21 @@
     <SolidColorBrush x:Key="SuccessBrush" Color="#4CC38A" />
     <SolidColorBrush x:Key="InfoBgBrush" Color="#16233A" />
 
+    <!-- Cartes : fond légèrement dégradé, bord plus clair en haut (lumière venant d'au-dessus) -->
+    <LinearGradientBrush x:Key="CardBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#1C1F24" Offset="0" />
+        <GradientStop Color="#17191D" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="CardBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#363A43" Offset="0" />
+        <GradientStop Color="#24272D" Offset="1" />
+    </LinearGradientBrush>
+    <!-- Remplissage des curseurs -->
+    <LinearGradientBrush x:Key="SliderFillBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#2563D9" Offset="0" />
+        <GradientStop Color="#5EA0FF" Offset="1" />
+    </LinearGradientBrush>
+
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <!-- Textes -->
@@ -116,7 +131,7 @@
         <Setter Property="FontWeight" Value="Normal" />
     </Style>
 
-    <!-- Navigation latérale : Tag = icône. Le fond touche le bord gauche de la fenêtre, barre bleue sur la page active. -->
+    <!-- Navigation latérale : Tag = icône. Le fond touche le bord gauche de la fenêtre. -->
     <Style x:Key="NavButton" TargetType="RadioButton">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
@@ -133,8 +148,6 @@
                                 <ContentPresenter VerticalAlignment="Center" />
                             </StackPanel>
                         </Border>
-                        <Rectangle x:Name="bar" Width="3" HorizontalAlignment="Left" Fill="{StaticResource AccentBrush}"
-                                   RadiusX="1.5" RadiusY="1.5" Margin="0,8" Opacity="0" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -143,7 +156,6 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="b" Property="Background" Value="{StaticResource Surface2Brush}" />
-                            <Setter TargetName="bar" Property="Opacity" Value="1" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
@@ -331,7 +343,7 @@
         </Setter>
     </Style>
 
-    <!-- Curseurs (réglages manette) -->
+    <!-- Curseurs (réglages manette) : piste épaisse arrondie, remplissage dégradé bleu, poignée avec halo -->
     <Style x:Key="SliderTrackPart" TargetType="RepeatButton">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Focusable" Value="False" />
@@ -340,8 +352,41 @@
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
                     <Grid Background="Transparent">
-                        <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" VerticalAlignment="Center" />
+                        <Border Height="6" CornerRadius="3" Background="{TemplateBinding Background}" VerticalAlignment="Center" />
                     </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Poignée commune aux curseurs simples et au curseur à deux poignées -->
+    <Style x:Key="GlowThumb" TargetType="Thumb">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid>
+                        <Ellipse x:Name="halo" Margin="-8" Opacity="0.35">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush>
+                                    <GradientStop Color="#993D8BFF" Offset="0.45" />
+                                    <GradientStop Color="#003D8BFF" Offset="1" />
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
+                        <Ellipse Fill="White" Stroke="{StaticResource AccentBrush}" StrokeThickness="3" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="halo" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="halo" Property="Opacity" Value="1" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -358,22 +403,16 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Slider">
-                    <Grid Height="24" Background="Transparent">
+                    <Grid Height="28" Background="Transparent">
                         <Track x:Name="PART_Track">
                             <Track.DecreaseRepeatButton>
-                                <RepeatButton Style="{StaticResource SliderTrackPart}" Background="{StaticResource AccentBrush}" Command="Slider.DecreaseLarge" />
+                                <RepeatButton Style="{StaticResource SliderTrackPart}" Background="{StaticResource SliderFillBrush}" Command="Slider.DecreaseLarge" />
                             </Track.DecreaseRepeatButton>
                             <Track.IncreaseRepeatButton>
-                                <RepeatButton Style="{StaticResource SliderTrackPart}" Background="{StaticResource BorderBrush}" Command="Slider.IncreaseLarge" />
+                                <RepeatButton Style="{StaticResource SliderTrackPart}" Background="#2A2D33" Command="Slider.IncreaseLarge" />
                             </Track.IncreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb Width="16" Height="16">
-                                    <Thumb.Template>
-                                        <ControlTemplate TargetType="Thumb">
-                                            <Ellipse Fill="{StaticResource TextBrush}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" />
-                                        </ControlTemplate>
-                                    </Thumb.Template>
-                                </Thumb>
+                                <Thumb Style="{StaticResource GlowThumb}" />
                             </Track.Thumb>
                         </Track>
                     </Grid>

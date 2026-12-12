@@ -13,6 +13,22 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => UseDarkTitleBar();
+        // Le halo d'ambiance s'illumine ~2,5 s toutes les 12 à 20 s ; aucune animation entre deux.
+        var rng = new Random();
+        var pulse = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        pulse.Tick += (_, _) =>
+        {
+            pulse.Interval = TimeSpan.FromSeconds(12 + rng.NextDouble() * 8);
+            if (!IsVisible || WindowState == WindowState.Minimized || !SystemParameters.ClientAreaAnimation) return;
+            var breathe = new System.Windows.Media.Animation.DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(1.2))
+            {
+                AutoReverse = true,
+                EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut },
+                FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop,
+            };
+            Ambient.BeginAnimation(OpacityProperty, breathe);
+        };
+        Loaded += (_, _) => pulse.Start();
         DataContextChanged += (_, e) =>
         {
             if (e.OldValue is MainViewModel old) old.PropertyChanged -= OnPageChanged;

@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:conv="clr-namespace:Launcher.App.Converters">
+                    xmlns:conv="clr-namespace:Launcher.App.Converters"
+                    xmlns:ctl="clr-namespace:Launcher.App.Controls">
 
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Theme.xaml" />
@@ -8,6 +9,73 @@
 
     <conv:ImagePathConverter x:Key="ImagePath" />
     <conv:BoolToVisibilityConverter x:Key="BoolToVisible" />
+    <conv:OffsetConverter x:Key="MinusTwenty" Offset="-20" />
+
+    <!-- Carte moderne avec reflet bleu de passage (Controls/GlowCard.cs) -->
+    <Style TargetType="ctl:GlowCard">
+        <Setter Property="Padding" Value="20" />
+        <Setter Property="Background" Value="{StaticResource CardBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ctl:GlowCard">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
+                            CornerRadius="{TemplateBinding CornerRadius}">
+                        <Grid>
+                            <!-- liseré lumineux en haut, plus vif au centre -->
+                            <Border Height="1" VerticalAlignment="Top" Margin="24,-1,24,0" IsHitTestVisible="False">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#003D8BFF" Offset="0" />
+                                        <GradientStop Color="#803D8BFF" Offset="0.5" />
+                                        <GradientStop Color="#003D8BFF" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <ContentPresenter Margin="{TemplateBinding Padding}" />
+                            <!-- reflet par-dessus le contenu (très transparent, ne capte pas la souris) -->
+                            <Canvas x:Name="PART_GlowHost" IsHitTestVisible="False">
+                                <Rectangle x:Name="PART_Shine" Width="150" Canvas.Top="-40">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#003D8BFF" Offset="0" />
+                                            <GradientStop Color="#2E3D8BFF" Offset="0.42" />
+                                            <GradientStop Color="#4D7FB2FF" Offset="0.5" />
+                                            <GradientStop Color="#2E3D8BFF" Offset="0.58" />
+                                            <GradientStop Color="#003D8BFF" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                            </Canvas>
+                        </Grid>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Curseur à deux poignées (Controls/RangeSlider.cs) -->
+    <Style TargetType="ctl:RangeSlider">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ctl:RangeSlider">
+                    <Canvas x:Name="PART_Canvas" Background="Transparent" ClipToBounds="False">
+                        <Border Height="6" CornerRadius="3" Background="#2A2D33" Canvas.Top="11" Canvas.Left="10"
+                                Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Canvas}, Converter={StaticResource MinusTwenty}}" />
+                        <Border x:Name="PART_Range" Height="6" CornerRadius="3" Background="{StaticResource SliderFillBrush}" />
+                        <Thumb x:Name="PART_Lower" Style="{StaticResource GlowThumb}" ToolTip="Aucune sortie" />
+                        <Thumb x:Name="PART_Upper" Style="{StaticResource GlowThumb}" ToolTip="Sortie max" />
+                    </Canvas>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.35" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <!-- Tuile de jeu : affiche, titre, boutique. Au survol : Jouer et favori. -->
     <DataTemplate x:Key="GameTile">
