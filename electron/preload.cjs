@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('pulse', {
   install: (key) => ipcRenderer.invoke('game:install', key),
   setFavorite: (key, on) => ipcRenderer.invoke('game:favorite', key, on),
   openFolder: (key) => ipcRenderer.invoke('game:folder', key),
+  details: (key) => ipcRenderer.invoke('game:details', key),
   refreshArt: (key) => ipcRenderer.invoke('game:refreshArt', key),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),

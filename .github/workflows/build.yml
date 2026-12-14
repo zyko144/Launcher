@@ -21,6 +21,13 @@ jobs:
       - name: Dépendances
         run: npm ci
 
+      - name: Clé SteamGridDB par défaut (secret du dépôt, si présent)
+        shell: pwsh
+        env:
+          SGDB: ${{ secrets.STEAMGRIDDB_KEY }}
+        run: |
+          if ($env:SGDB) { @{ steamGridDbKey = $env:SGDB } | ConvertTo-Json | Set-Content electron/defaults.json -Encoding utf8; "clé ajoutée" } else { "pas de clé (secret STEAMGRIDDB_KEY absent)" }
+
       - name: Tests (lecture des boutiques, fusion des jeux)
         run: npm test
 

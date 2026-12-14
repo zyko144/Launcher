@@ -97,3 +97,9 @@ test('bibliothèque : un jeu sur deux boutiques = une carte, copie installée d\
   assert.ok(rl[0].alsoOn.length === 1);
   assert.ok(games.some((g) => g.platform === 'riot'));
 });
+
+test('fiche : description HTML de Steam lue en paragraphes propres', () => {
+  const { htmlToParagraphs } = require('../details.cjs');
+  const p = htmlToParagraphs('<h2>Jeu</h2><p>Un &amp; deux&nbsp;!<br>Trois</p><ul><li>A</li></ul><img src="x">');
+  assert.deepStrictEqual(p, ['Jeu', 'Un & deux !', 'Trois', '• A']);
+});

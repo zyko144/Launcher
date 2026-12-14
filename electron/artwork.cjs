@@ -7,6 +7,9 @@ const fs = require('fs');
 const path = require('path');
 
 const KINDS = ['cover', 'hero', 'logo'];
+// Clé SteamGridDB par défaut, ajoutée au moment de la compilation (secret GitHub), jamais dans le code.
+let DEFAULT_SGDB_KEY = '';
+try { DEFAULT_SGDB_KEY = (require('./defaults.json').steamGridDbKey || '').trim(); } catch {}
 const STEAM_CDNS = [
   (id, f) => `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/${f}`,
   (id, f) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/${f}`,
@@ -184,7 +187,7 @@ class Artwork {
   }
 
   async steamGridDb(g, key, have) {
-    const apiKey = (this.getSettings().steamGridDbKey || '').trim();
+    const apiKey = (this.getSettings().steamGridDbKey || '').trim() || DEFAULT_SGDB_KEY;
     if (!apiKey) return;
     const h = { Authorization: `Bearer ${apiKey}` };
     const api = async (p) => {

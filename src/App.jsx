@@ -104,7 +104,6 @@ export default function App() {
   // Flou du fond : suit le défilement dans l'accueil, plein dans les réglages, net sur la fiche d'un jeu.
   useEffect(() => {
     if (page === 'settings') animate(dim, 1, { duration: 0.5 });
-    if (page === 'game') animate(dim, 0, { duration: 0.6 });
   }, [page]);
   useEffect(() => {
     let alive = true;
@@ -164,10 +163,14 @@ export default function App() {
     if (name === 'scroll-mid') { setFocusKey(null); goFeed('mid'); }
     if (name === 'library') { setFilter('all'); goFeed('library'); }
     if (name === 'library-epic') { setFilter('epic'); goFeed('library'); }
-    if (name === 'game') { const g = gs.find((x) => x.platform === 'epic') || gs[1]; if (g) openGame(g); }
+    if (name === 'game' || name === 'game-details') {
+      const g = gs.find((x) => x.title === 'Hades') || gs.find((x) => x.platform === 'epic') || gs[1];
+      if (g) openGame(g);
+      if (name === 'game-details') setTimeout(() => { const el = document.querySelector('.gpage'); if (el) el.scrollTo({ top: window.innerHeight * 0.92 }); }, 2500);
+    }
     if (name === 'palette') { goFeed('home'); setTimeout(() => setPalette('r'), 300); }
     if (name === 'settings') setPage('settings');
-    setTimeout(() => api.demoReady(name), 900);
+    setTimeout(() => api.demoReady(name), name === 'game-details' ? 4200 : 900);
   }), []);
 
   const needLogin = !isDemo && session === null && !guest;
@@ -188,7 +191,7 @@ export default function App() {
               homeProps={{ games, focus, setFocus: (g) => setFocusKey(g.key), states, progress, onPlay: play, onInstall: install, onFavorite: favorite, openGame }}
               libraryProps={{ games, platforms: lib.platforms, onOpen: openGame, onPlay: play, setFocusPreview: (g) => setPreviewKey(g.key), filter, setFilter, progress }} />
           )}
-          {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} />}
+          {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
           {page === 'settings' && <Settings profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
         </motion.main>
       </AnimatePresence>

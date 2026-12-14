@@ -8,6 +8,7 @@ const { Artwork } = require('./artwork.cjs');
 const { Library } = require('./library.cjs');
 const { GameRunner } = require('./launcher.cjs');
 const steamAccount = require('./stores/steamAccount.cjs');
+const { Details } = require('./details.cjs');
 const steamStore = require('./stores/steam.cjs');
 
 // --demo <dossier> : fausses boutiques (captures, tests). --captures <dossier> : photos des écrans puis fermeture.
@@ -32,6 +33,7 @@ const store = new LocalStore(path.join(userData, 'pulse.json'));
 const artDir = path.join(userData, 'art');
 const artwork = new Artwork({ dir: artDir, fetchImpl: (u, o) => net.fetch(u, o), getSettings: () => store.data.settings, log });
 const library = new Library({ store, artwork, demoDir, cacheFile: path.join(userData, 'library-cache.json'), log });
+const details = new Details({ dir: path.join(userData, 'details'), fetchImpl: (u, o) => net.fetch(u, o), artwork, log });
 let win = null;
 
 function send(channel, ...a) { if (win && !win.isDestroyed()) win.webContents.send(channel, ...a); }
@@ -78,7 +80,7 @@ async function runCaptures() {
   for (let i = 0; i < 120 && (artwork.active || artwork.queue.length); i++) await new Promise((r) => setTimeout(r, 500));
   pushLibrary();
   await new Promise((r) => setTimeout(r, 1500));
-  const shots = ['login', 'home', 'home-2', 'scroll-mid', 'library', 'library-epic', 'game', 'palette', 'settings'];
+  const shots = ['login', 'home', 'home-2', 'scroll-mid', 'library', 'library-epic', 'game', 'game-details', 'palette', 'settings'];
   for (const name of shots) {
     const ready = new Promise((r) => { const h = (_e, n) => { if (n === name) { ipcMain.removeListener('demo:ready', h); r(); } }; ipcMain.on('demo:ready', h); setTimeout(r, 6000); });
     send('demo:goto', name);
@@ -143,6 +145,11 @@ app.whenReady().then(() => {
     if (store.data.steam) await connectSteam(store.data.steam.steamId, store.data.steam.persona);
     return steamStatus();
   });
+  ipcMain.handle('game:details', async (_e, key) => {
+    const g = library.find(key);
+    if (!g) return { found: false };
+    try { return await details.get(g); } catch (e) { log('details', e.message); return { found: false }; }
+  });
   ipcMain.handle('game:favorite', (_e, key, on) => { store.setFavorite(key, !!on); pushLibrary(); return true; });
   ipcMain.handle('game:folder', (_e, key) => { const g = library.find(key); if (g && g.installDir) shell.openPath(g.installDir); return true; });
   ipcMain.handle('game:refreshArt', (_e, key) => { const g = library.find(key); if (g) artwork.request(g, { force: true }); return true; });
@@ -166,7 +173,7 @@ app.whenReady().then(() => {
     // Compte Steam de ce PC connecté tout seul ; liste des jeux possédés rafraîchie à chaque démarrage.
     library.scan().then(() => {
       // Clé SteamGridDB réglée : on recherche tout de suite les images qui manquent encore.
-      if (store.data.settings.steamGridDbKey) refreshMissingArt();
+      refreshMissingArt();
       const acc = store.data.steam || steamAccount.localAccounts(library.steamPath)[0];
       if (acc) connectSteam(acc.steamId, acc.persona).then(() => library.resolveTitles());
     });
