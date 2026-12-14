@@ -165,6 +165,8 @@ app.whenReady().then(() => {
   if (!demoDir) {
     // Compte Steam de ce PC connecté tout seul ; liste des jeux possédés rafraîchie à chaque démarrage.
     library.scan().then(() => {
+      // Clé SteamGridDB réglée : on recherche tout de suite les images qui manquent encore.
+      if (store.data.settings.steamGridDbKey) refreshMissingArt();
       const acc = store.data.steam || steamAccount.localAccounts(library.steamPath)[0];
       if (acc) connectSteam(acc.steamId, acc.persona).then(() => library.resolveTitles());
     });
