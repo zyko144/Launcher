@@ -133,12 +133,6 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
                   </div>
                 </div>
               )}
-              {d && d.metacritic && (
-                <div className="g-score-block">
-                  <span className={`mc big ${d.metacritic.score >= 75 ? 'good' : d.metacritic.score >= 50 ? 'mid' : 'bad'}`}>{d.metacritic.score}</span>
-                  <div className="g-score-txt"><b>Metacritic</b><span>Note de la presse</span></div>
-                </div>
-              )}
               {links.length > 0 && (
                 <div className="g-links">
                   {links.map((l) => <button key={l.label} className={`g-link store-${l.key}`} onClick={() => api.openExternal(l.url)}>Voir sur {l.label}<Icon name="external" size={13} /></button>)}

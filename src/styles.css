@@ -259,10 +259,10 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px; mar
 
 /* fiche jeu */
 .gpage { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; }
-.g-banner { position: relative; height: 340px; overflow: hidden; }
+.g-banner { position: relative; height: 440px; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 45%, rgba(0, 0, 0, 0.55) 70%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, #000 45%, rgba(0, 0, 0, 0.55) 70%, transparent 100%); }
 .g-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; will-change: transform, opacity, filter; }
-.g-banner-fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 6, 10, 0.55) 0%, rgba(5, 6, 10, 0) 30%, rgba(5, 6, 10, 0.2) 60%, rgba(5, 6, 10, 0.92) 100%); }
-.g-wrap { position: relative; margin-top: -110px; padding: 0 56px 80px 112px; max-width: 1360px; }
+.g-banner-fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 6, 10, 0.5) 0%, rgba(5, 6, 10, 0) 28%), linear-gradient(90deg, rgba(5, 6, 10, 0.55) 0%, rgba(5, 6, 10, 0) 50%); }
+.g-wrap { position: relative; margin-top: -200px; padding: 0 56px 80px 112px; max-width: 1360px; }
 .g-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; margin-bottom: 26px; flex-wrap: wrap; }
 .g-titles { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .g-titles h1 { margin: 0; font: 700 clamp(36px, 4.4vw, 60px)/1 var(--display); letter-spacing: -0.03em; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.6); }
