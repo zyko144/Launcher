@@ -1,0 +1,198 @@
+[
+ {
+  "key": "ea:fc25",
+  "platform": "ea",
+  "storeId": "fc25",
+  "title": "EA SPORTS FC 25",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "ea:bf2042",
+  "platform": "ea",
+  "storeId": "bf2042",
+  "title": "Battlefield 2042",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "ea:itt",
+  "platform": "ea",
+  "storeId": "itt",
+  "title": "It Takes Two",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "ea:nfsu",
+  "platform": "ea",
+  "storeId": "nfsu",
+  "title": "Need for Speed Unbound",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "ubisoft:13504",
+  "platform": "ubisoft",
+  "storeId": "13504",
+  "title": "Assassin's Creed Valhalla",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "ubisoft:5266",
+  "platform": "ubisoft",
+  "storeId": "5266",
+  "title": "Far Cry 6",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "ubisoft:635",
+  "platform": "ubisoft",
+  "storeId": "635",
+  "title": "Tom Clancy's Rainbow Six Siege",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "rockstar:gta5",
+  "platform": "rockstar",
+  "storeId": "gta5",
+  "title": "Grand Theft Auto V",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "rockstar:rdr2",
+  "platform": "rockstar",
+  "storeId": "rdr2",
+  "title": "Red Dead Redemption 2",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "gog:1207664663",
+  "platform": "gog",
+  "storeId": "1207664663",
+  "title": "The Witcher 3: Wild Hunt",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "gog:1423049311",
+  "platform": "gog",
+  "storeId": "1423049311",
+  "title": "Cyberpunk 2077",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "battlenet:fenris",
+  "platform": "battlenet",
+  "storeId": "fenris",
+  "title": "Diablo IV",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "battlenet:pro",
+  "platform": "battlenet",
+  "storeId": "pro",
+  "title": "Overwatch 2",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ },
+ {
+  "key": "riot:valorant",
+  "platform": "riot",
+  "storeId": "valorant",
+  "title": "VALORANT",
+  "installed": true,
+  "installDir": null,
+  "sizeBytes": null,
+  "launch": {
+   "type": "uri",
+   "target": "about:blank"
+  },
+  "install": null
+ }
+]

@@ -1,6 +1,10 @@
+node_modules/
+dist/
+web-dist/
+release/
+captures/
+demo/data/
 bin/
 obj/
 *.user
 .vs/
-captures/
-demo/data/
