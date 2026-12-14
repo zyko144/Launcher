@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, protocol, net, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -149,6 +149,17 @@ app.whenReady().then(() => {
     const g = library.find(key);
     if (!g) return { found: false };
     try { return await details.get(g); } catch (e) { log('details', e.message); return { found: false }; }
+  });
+  ipcMain.handle('game:wallpaper', async (_e, key, source) => {
+    let src = source;
+    if (source === 'local') {
+      const r = await dialog.showOpenDialog(win, { title: "Choisir une image de fond", properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
+      if (r.canceled || !r.filePaths[0]) return false;
+      src = r.filePaths[0];
+    }
+    const ok = await artwork.setWallpaper(key, src);
+    pushLibrary();
+    return ok;
   });
   ipcMain.handle('game:favorite', (_e, key, on) => { store.setFavorite(key, !!on); pushLibrary(); return true; });
   ipcMain.handle('game:folder', (_e, key) => { const g = library.find(key); if (g && g.installDir) shell.openPath(g.installDir); return true; });

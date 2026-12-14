@@ -1,159 +1,178 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { motion, useScroll, useTransform, useMotionValueEvent } from 'framer-motion';
+import { motion, useScroll, useTransform, animate } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { PlayButton } from '../ui/Chrome.jsx';
-import { HeroTitle } from './Home.jsx';
 import { platformName, playtime, relative, size } from '../format.js';
 import { api } from '../api.js';
 
 const ease = [0.22, 1, 0.36, 1];
-const reveal = {
-  initial: { opacity: 0, y: 34, filter: 'blur(6px)' },
-  whileInView: { opacity: 1, y: 0, filter: 'blur(0px)' },
-  viewport: { once: true, amount: 0.25, root: undefined },
-  transition: { duration: 0.7, ease },
-};
+const reveal = (delay = 0) => ({
+  initial: { opacity: 0, y: 28 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, amount: 0.2 },
+  transition: { duration: 0.65, ease, delay },
+});
 
-// Fiche d'un jeu : en haut le jeu en grand ; en faisant défiler, le titre s'efface, le fond se floute
-// et la description, les notes et les captures arrivent une à une.
+// Page du magasin de chaque boutique (recherche par nom quand on n'a pas l'adresse exacte).
+function storeLinks(game, d) {
+  const q = encodeURIComponent(game.title);
+  const by = {
+    epic: `https://store.epicgames.com/fr/browse?q=${q}`,
+    gog: `https://www.gog.com/fr/games?query=${q}`,
+    ea: `https://www.ea.com/fr/search?q=${q}`,
+    ubisoft: `https://store.ubisoft.com/fr/search?q=${q}`,
+    rockstar: `https://www.rockstargames.com/fr/search?q=${q}`,
+    battlenet: `https://shop.battle.net/fr-fr/search?q=${q}`,
+    riot: 'https://www.riotgames.com/fr',
+  };
+  const links = [];
+  if (d && d.storeUrl) links.push({ label: 'Steam', url: d.storeUrl });
+  for (const p of [game.platform, ...game.alsoOn]) if (by[p] && !links.some((l) => l.label === platformName(p))) links.push({ label: platformName(p), url: by[p] });
+  return links;
+}
+
+export function Stars({ pct, size = 18 }) {
+  const row = (cls) => (
+    <span className={cls}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <svg key={i} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.6l-5.8 3 1.1-6.4-4.7-4.6 6.5-.9z" fill="currentColor" /></svg>
+      ))}
+    </span>
+  );
+  return (
+    <span className="stars" role="img" aria-label={`${(pct / 20).toFixed(1).replace('.', ',')} sur 5`}>
+      {row('stars-bg')}
+      <motion.span className="stars-fg-wrap" initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 1.1, ease, delay: 0.2 }}>{row('stars-fg')}</motion.span>
+    </span>
+  );
+}
+
+// Fiche d'un jeu : bannière en haut (effet de profondeur au défilement), puis description, infos, notes
+// et choix du fond d'écran du jeu.
 export function Game({ game, state, progress, onPlay, onInstall, onFavorite, back, dim }) {
   const ref = useRef(null);
   const [info, setInfo] = useState(null);
-  const [shot, setShot] = useState(null);
+  const [more, setMore] = useState(false);
+  const [busyWp, setBusyWp] = useState(null);
   const { scrollY } = useScroll({ container: ref });
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const p = useTransform(scrollY, [0, vh * 0.6], [0, 1], { clamp: true });
-  const heroOpacity = useTransform(p, [0, 0.7], [1, 0]);
-  const heroY = useTransform(p, [0, 1], [0, -120]);
-  const heroBlur = useTransform(p, (v) => `blur(${(v * 10).toFixed(1)}px)`);
-  useMotionValueEvent(p, 'change', (v) => dim && dim.set(v * 0.92));
-  useLayoutEffect(() => { if (dim) dim.set(0); }, []);
+  const bannerY = useTransform(scrollY, [0, 400], [0, 140]);
+  const bannerScale = useTransform(scrollY, [0, 400], [1.04, 1.14]);
+  const bannerOpacity = useTransform(scrollY, [0, 360], [1, 0.25]);
+  const bannerBlur = useTransform(scrollY, (v) => `blur(${Math.min(10, v / 40).toFixed(1)}px)`);
 
+  useLayoutEffect(() => { if (dim) animate(dim, 0.9, { duration: 0.6 }); }, []);
   useEffect(() => {
     if (!game) return;
     let alive = true;
-    setInfo(null);
+    setInfo(null); setMore(false);
     (api.details ? api.details(game.key) : Promise.resolve({ found: false })).then((d) => { if (alive) setInfo(d || { found: false }); });
     return () => { alive = false; };
   }, [game && game.key]);
 
-  useEffect(() => {
-    if (!shot) return;
-    const h = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setShot(null); } };
-    window.addEventListener('keydown', h, true);
-    return () => window.removeEventListener('keydown', h, true);
-  }, [shot]);
-
   if (!game) return null;
-  const stats = [
-    ['Temps de jeu', playtime(game.playtime)],
-    ['Dernière session', relative(game.lastPlayed) || '—'],
-    ['Plateforme', [game.platform, ...game.alsoOn].map(platformName).join(' · ')],
-    ['Taille', game.installed ? size(game.sizeBytes) || '—' : 'Non installé'],
-  ];
   const d = info && info.found ? info : null;
-  const facts = d ? [
-    ['Développeur', d.developers.join(', ')],
-    ['Éditeur', d.publishers.join(', ')],
-    ['Sortie', d.release],
-    ['Genres', d.genres.join(', ')],
-  ].filter(([, v]) => v) : [];
+  const banner = game.art.wallpaper || game.art.hero || game.art.cover;
+  const about = d ? d.about : [];
+  const shown = more ? about : about.slice(0, 5);
+  const facts = [
+    ['Développeur', d && d.developers.join(', ')],
+    ['Éditeur', d && d.publishers.join(', ')],
+    ['Temps de jeu', playtime(game.playtime)],
+    ['Dernière session', relative(game.lastPlayed) || 'Jamais'],
+    ['Sortie', d && d.release],
+    ['Taille', game.installed ? size(game.sizeBytes) : 'Non installé'],
+  ].filter(([, v]) => v);
+  const links = storeLinks(game, d);
+  const wallpapers = [
+    { id: 'default', src: game.art.hero || game.art.cover, label: 'Par défaut' },
+    ...((d && d.screenshots) || []).map((s) => ({ id: s, src: s })),
+  ].filter((w) => w.src);
+  const currentWp = game.art.wallpaper ? 'custom' : 'default';
+  const pickWp = async (w) => {
+    setBusyWp(w.id);
+    await api.setWallpaper(game.key, w.id === 'default' ? null : w.id);
+    setBusyWp(null);
+  };
 
   return (
     <>
       <button className="btn-ghost glass back" onClick={back}><Icon name="back" size={16} />Retour</button>
       <div className="gpage" ref={ref}>
-        <motion.section className="g-hero" style={{ opacity: heroOpacity, y: heroY, filter: heroBlur }}>
-          <div className="game-page">
-            <div className="eyebrow">{platformName(game.platform)}{game.installed ? ' · installé' : ''}</div>
-            <HeroTitle game={game} />
-            {d && d.short && <p className="g-short">{d.short}</p>}
-            <div className="stats">
-              {stats.map(([k, v], i) => (
-                <motion.div key={k} className="stat glass" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.05, duration: 0.45, ease }}>
-                  <span>{k}</span><b>{v}</b>
-                </motion.div>
-              ))}
+        <div className="g-banner">
+          {banner && <motion.img src={banner} alt="" style={{ y: bannerY, scale: bannerScale, opacity: bannerOpacity, filter: bannerBlur }} />}
+          <div className="g-banner-fade" />
+        </div>
+
+        <div className="g-wrap">
+          <motion.div className="g-head" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}>
+            <div className="g-titles">
+              {game.art.logo ? <img className="g-logo" src={game.art.logo} alt={game.title} /> : <h1>{game.title}</h1>}
+              <div className="g-chips">
+                <span className="chip">{platformName(game.platform)}</span>
+                {d && d.genres.slice(0, 3).map((g) => <span key={g} className="chip">{g}</span>)}
+              </div>
+              {d && d.reviews && (
+                <div className="g-rating">
+                  <Stars pct={d.reviews.pct} />
+                  <b>{(d.reviews.pct / 20).toFixed(1).replace('.', ',')}</b>
+                  <span>{d.reviews.total.toLocaleString('fr-FR')} évaluations · {d.reviews.label}</span>
+                </div>
+              )}
+              {links.length > 0 && (
+                <div className="g-links">
+                  {links.map((l) => <button key={l.label} className="g-link" onClick={() => api.openExternal(l.url)}>{l.label}<Icon name="external" size={13} /></button>)}
+                </div>
+              )}
             </div>
-            <div className="hero-actions">
+            <div className="g-actions">
               <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} />
               <button className={`btn-round glass ${game.favorite ? 'on' : ''}`} onClick={() => onFavorite(game)} aria-label={game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name={game.favorite ? 'starFill' : 'star'} /></button>
               {game.installDir && <button className="btn-round glass" onClick={() => api.openFolder(game.key)} aria-label="Ouvrir le dossier du jeu"><Icon name="folder" /></button>}
-              <button className="btn-round glass" onClick={() => api.refreshArt(game.key)} aria-label="Rechercher de nouvelles images"><Icon name="refresh" /></button>
             </div>
-          </div>
-          {(d || !info) && <button className="scroll-hint" onClick={() => ref.current.scrollTo({ top: vh * 0.85, behavior: 'smooth' })}><Icon name="down" size={15} />Détails</button>}
-        </motion.section>
+          </motion.div>
 
-        {!info && <div className="g-body"><div className="g-loading"><span className="shimmer" /></div></div>}
-        {info && !d && <div className="g-body"><motion.p className="g-none" {...reveal}>Pas encore de fiche pour ce jeu.</motion.p></div>}
-        {d && (
-          <div className="g-body">
-            <div className="g-cols">
-              <motion.div className="g-about glass" {...reveal}>
-                <h2>À propos</h2>
-                {d.about.slice(0, 14).map((t, i) => <p key={i} className={t.length < 60 && !t.startsWith('•') ? 'sub' : ''}>{t}</p>)}
-                <button className="link" onClick={() => api.openExternal(d.storeUrl)}>Voir sur le magasin Steam ↗</button>
-              </motion.div>
-              <div className="g-side">
-                {d.reviews && (
-                  <motion.div className="g-score glass" {...reveal} transition={{ ...reveal.transition, delay: 0.08 }}>
-                    <Ring pct={d.reviews.pct} />
-                    <div><span>Avis Steam</span><b>{d.reviews.label}</b><small>{d.reviews.pct} % de {d.reviews.total.toLocaleString('fr-FR')} avis positifs</small></div>
-                  </motion.div>
-                )}
-                {d.metacritic && (
-                  <motion.div className="g-score glass" {...reveal} transition={{ ...reveal.transition, delay: 0.14 }}>
-                    <span className={`meta ${d.metacritic.score >= 75 ? 'good' : d.metacritic.score >= 50 ? 'mid' : 'bad'}`}>{d.metacritic.score}</span>
-                    <div><span>Metacritic</span><b>Note de la presse</b></div>
-                  </motion.div>
-                )}
-                {facts.length > 0 && (
-                  <motion.div className="g-facts glass" {...reveal} transition={{ ...reveal.transition, delay: 0.2 }}>
-                    {facts.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}
-                  </motion.div>
-                )}
-                {d.features.length > 0 && (
-                  <motion.div className="g-tags" {...reveal} transition={{ ...reveal.transition, delay: 0.26 }}>
-                    {d.features.map((f) => <span key={f} className="chip">{f}</span>)}
-                  </motion.div>
+          <div className="g-grid">
+            <motion.section className="g-card" {...reveal(0.05)}>
+              <span className="g-label">À propos</span>
+              {!info && <div className="g-skel"><span className="shimmer" /></div>}
+              {info && !d && <p>Pas encore de description pour ce jeu.</p>}
+              {d && (d.short ? <p className="lead">{d.short}</p> : null)}
+              {shown.map((t, i) => <p key={i} className={t.length < 60 && !t.startsWith('•') ? 'sub' : ''}>{t}</p>)}
+              {about.length > 5 && <button className="link more" onClick={() => setMore(!more)}>{more ? 'Réduire' : 'Lire la suite'}</button>}
+            </motion.section>
+            <motion.section className="g-card g-facts2" {...reveal(0.12)}>
+              {facts.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}
+              {d && d.metacritic && <div><span>Metacritic</span><b className={`mc ${d.metacritic.score >= 75 ? 'good' : d.metacritic.score >= 50 ? 'mid' : 'bad'}`}>{d.metacritic.score}</b></div>}
+            </motion.section>
+          </div>
+
+          {wallpapers.length > 0 && (
+            <motion.section className="g-wp" {...reveal(0.05)}>
+              <div className="g-wp-head">
+                <span className="g-label" style={{ margin: 0 }}><Icon name="image" size={15} />Fond d'écran</span>
+                <button className="btn-ghost small" onClick={() => api.setWallpaper(game.key, 'local')}><Icon name="upload" size={15} />Image de mon PC</button>
+              </div>
+              <div className="g-wp-row">
+                {wallpapers.map((w, i) => {
+                  const on = (w.id === 'default' && currentWp === 'default');
+                  return (
+                    <motion.button key={w.id} className={`g-wp-item ${on ? 'on' : ''}`} onClick={() => pickWp(w)} aria-pressed={on} aria-label={w.label || `Capture ${i}`}
+                      initial={{ opacity: 0, x: 30 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.5, ease, delay: Math.min(i, 6) * 0.05 }}>
+                      <img src={w.src} alt="" loading="lazy" decoding="async" />
+                      {on && <span className="g-wp-check"><Icon name="check" size={14} stroke={2.6} /></span>}
+                      {busyWp === w.id && <span className="g-wp-busy"><Icon name="loader" size={18} className="spin" /></span>}
+                      {w.label && <span className="g-wp-label">{w.label}</span>}
+                    </motion.button>
+                  );
+                })}
+                {game.art.wallpaper && (
+                  <div className="g-wp-item on" aria-label="Fond actuel"><img src={game.art.wallpaper} alt="" /><span className="g-wp-check"><Icon name="check" size={14} stroke={2.6} /></span><span className="g-wp-label">Actuel</span></div>
                 )}
               </div>
-            </div>
-            {d.screenshots.length > 0 && (
-              <motion.div className="g-shots-wrap" {...reveal}>
-                <h2>Captures</h2>
-                <div className="g-shots">
-                  {d.screenshots.map((s, i) => (
-                    <motion.button key={s} className="g-shot" onClick={() => setShot(s)} aria-label={`Capture ${i + 1}`}
-                      initial={{ opacity: 0, x: 40 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, amount: 0.3 }} transition={{ duration: 0.6, delay: Math.min(i, 5) * 0.06, ease }}>
-                      <img src={s} alt="" loading="lazy" decoding="async" />
-                    </motion.button>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </div>
-        )}
+            </motion.section>
+          )}
+        </div>
       </div>
-      {shot && (
-        <motion.div className="lightbox" initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={() => setShot(null)}>
-          <motion.img src={shot} alt="" initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={{ duration: 0.35, ease }} />
-        </motion.div>
-      )}
     </>
-  );
-}
-
-function Ring({ pct }) {
-  const r = 26, c = 2 * Math.PI * r;
-  const color = pct >= 80 ? '#66c0f4' : pct >= 60 ? '#b9a074' : '#c35c2c';
-  return (
-    <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label={`${pct} % d'avis positifs`}>
-      <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="6" />
-      <motion.circle cx="32" cy="32" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" transform="rotate(-90 32 32)"
-        strokeDasharray={c} initial={{ strokeDashoffset: c }} whileInView={{ strokeDashoffset: c * (1 - pct / 100) }} viewport={{ once: true }} transition={{ duration: 1.2, ease }} />
-      <text x="32" y="37" textAnchor="middle" fill="#fff" fontSize="15" fontWeight="700" fontFamily="Space Grotesk">{pct}%</text>
-    </svg>
   );
 }

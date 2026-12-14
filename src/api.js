@@ -13,6 +13,7 @@ const web = {
   setFavorite: async (key, on) => { const g = mock.games.find((x) => x.key === key); if (g) g.favorite = on; return true; },
   openFolder: async () => true,
   refreshArt: async () => true,
+  setWallpaper: async () => true,
   details: async (key) => {
     const g = mock && mock.games.find((x) => x.key === key);
     return {

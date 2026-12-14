@@ -166,7 +166,7 @@ export default function App() {
     if (name === 'game' || name === 'game-details') {
       const g = gs.find((x) => x.title === 'Hades') || gs.find((x) => x.platform === 'epic') || gs[1];
       if (g) openGame(g);
-      if (name === 'game-details') setTimeout(() => { const el = document.querySelector('.gpage'); if (el) el.scrollTo({ top: window.innerHeight * 0.92 }); }, 2500);
+      if (name === 'game-details') setTimeout(() => { const el = document.querySelector('.gpage'); if (el) el.scrollTo({ top: 420 }); }, 2500);
     }
     if (name === 'palette') { goFeed('home'); setTimeout(() => setPalette('r'), 300); }
     if (name === 'settings') setPage('settings');
@@ -180,7 +180,7 @@ export default function App() {
     <div className="app">
       <Backdrop game={shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        solid={(inFeed && section === 'library') || page === 'settings'} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game'} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence mode="wait">

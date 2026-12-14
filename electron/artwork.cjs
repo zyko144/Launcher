@@ -60,7 +60,7 @@ class Artwork {
     const out = { checked: false };
     let files = [];
     try { files = fs.readdirSync(d); } catch { return out; }
-    for (const k of KINDS) {
+    for (const k of [...KINDS, 'wallpaper']) {
       const f = files.find((x) => x.startsWith(k + '.') && !x.endsWith('.tmp'));
       if (f) {
         const v = fs.statSync(path.join(d, f)).mtimeMs | 0;
@@ -236,6 +236,22 @@ class Artwork {
     const d = this.gameDir(key);
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, 'done.json'), JSON.stringify({ at: Date.now(), have }));
+  }
+
+  // Fond choisi par le joueur (capture, image du jeu ou image de son PC). null = fond par défaut.
+  async setWallpaper(key, source) {
+    const d = this.gameDir(key);
+    fs.mkdirSync(d, { recursive: true });
+    if (!source) { for (const f of fs.readdirSync(d)) if (f.startsWith('wallpaper.')) fs.rmSync(path.join(d, f), { force: true }); return true; }
+    if (/^https:\/\//.test(source)) return this.download(source, key, 'wallpaper');
+    if (source.startsWith('pulse-art://')) {
+      const rel = decodeURIComponent(new URL(source).pathname).replace(/^\/+/, '');
+      const file = path.normalize(path.join(this.dir, rel));
+      if (!file.startsWith(this.dir + path.sep)) return false;
+      return this.copyLocal(file, key, 'wallpaper');
+    }
+    if (fs.existsSync(source) && /\.(jpe?g|png|webp)$/i.test(source)) return this.copyLocal(source, key, 'wallpaper');
+    return false;
   }
 
   // Nom des jeux Steam désinstallés (le client ne le garde pas en clair).

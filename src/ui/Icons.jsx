@@ -20,6 +20,9 @@ const P = {
   cloud: <path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z" />,
   check: <path d="M5 12l5 5 9-10" />,
   down: <path d="M6 9l6 6 6-6" />,
+  external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>,
+  image: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-9 9" /></>,
+  upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
   steam: <><circle cx="12" cy="12" r="9" /><circle cx="15" cy="9.5" r="2.5" /><circle cx="9" cy="15.5" r="1.8" /><path d="M3.6 13.6l4 1.7M10.6 14.6l3-3" /></>,
 };
 

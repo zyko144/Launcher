@@ -4,7 +4,7 @@ import { Generated } from './GameArt.jsx';
 // Fond plein écran : l'image du jeu choisi, en fondu enchaîné quand on change de jeu.
 export function Backdrop({ game, dim }) {
   // dim : valeur animée de 0 (image nette) à 1 (floutée et assombrie), suit le défilement.
-  const src = game ? game.art.hero || game.art.cover : null;
+  const src = game ? game.art.wallpaper || game.art.hero || game.art.cover : null;
   const id = game ? `${game.key}|${src || 'gen'}` : 'none';
   return (
     <div className="backdrop">

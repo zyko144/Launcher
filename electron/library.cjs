@@ -158,7 +158,7 @@ class Library {
           installed: !!g.installed, installing: !!g.installing, canInstall: !!g.install, canLaunch: !!g.launch,
           sizeBytes: g.sizeBytes, installDir: g.installDir, playtime, lastPlayed,
           favorite: keys.some((k) => s.favorites[k]),
-          art: { cover: art.cover || null, hero: art.hero || null, logo: art.logo || null, checked: !!art.checked },
+          art: { cover: art.cover || null, hero: art.hero || null, logo: art.logo || null, wallpaper: art.wallpaper || null, checked: !!art.checked },
         };
       })
       .sort((a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || '') || a.title.localeCompare(b.title, 'fr'));
