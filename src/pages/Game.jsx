@@ -98,8 +98,8 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
 
   return (
     <>
-      <button className="btn-ghost glass back" onClick={back}><Icon name="back" size={16} />Retour</button>
       <div className="gpage" ref={ref}>
+        <button className="btn-ghost glass back" onClick={back}><Icon name="back" size={16} />Retour</button>
         <div className="g-banner">
           {banner && <motion.img src={banner} alt="" style={{ y: bannerY, scale: bannerScale, opacity: bannerOpacity, filter: bannerBlur }} />}
           <div className="g-banner-fade" />
@@ -147,7 +147,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
               {!info && <div className="g-skel"><span className="shimmer" /></div>}
               {info && !d && <p>Pas encore de description pour ce jeu.</p>}
               {d && (d.short ? <p className="lead">{d.short}</p> : null)}
-              {shown.map((t, i) => <p key={i} className={t.length < 60 && !t.startsWith('•') ? 'sub' : ''}>{t}</p>)}
+              {shown.map((t, i) => <p key={i} className={(t.length < 60 && !t.startsWith('•')) || (t.length < 90 && t === t.toUpperCase() && /[A-Z]/.test(t)) ? 'sub' : ''}>{t}</p>)}
               {about.length > 5 && <button className="link more" onClick={() => setMore(!more)}>{more ? 'Réduire' : 'Lire la suite'}</button>}
             </motion.section>
             <motion.section className="g-card g-facts2" {...reveal(0.12)}>

@@ -10,7 +10,7 @@ const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo
 function htmlToParagraphs(html) {
   if (!html) return [];
   const text = String(html)
-    .replace(/<\s*(br|\/p|\/h\d|\/li|\/div)\s*\/?>/gi, '\n')
+    .replace(/<\s*(br|\/?p|\/?h\d|\/li|\/?div|\/?ul)[^>]*>/gi, '\n')
     .replace(/<li[^>]*>/gi, '• ')
     .replace(/<[^>]+>/g, '')
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
@@ -54,7 +54,7 @@ class Details {
   async load(appId) {
     const [info, rev] = await Promise.all([
       this.json(`https://store.steampowered.com/api/appdetails?appids=${appId}&l=french&cc=FR`),
-      this.json(`https://store.steampowered.com/appreviews/${appId}?json=1&language=all&purchase_type=all&num_per_page=0&filter=summary`),
+      this.json(`https://store.steampowered.com/appreviews/${appId}?json=1&language=all&purchase_type=all&review_type=all&num_per_page=1`),
     ]);
     const d = info && info[appId] && info[appId].success ? info[appId].data : null;
     if (!d) return null;
