@@ -84,6 +84,14 @@ test('bibliothèque : un jeu sur deux boutiques = une carte, copie installée d\
   const lib = new Library({ store, artwork, demoDir: demo });
   lib.resolveTitles = async () => {};
   const games = await lib.scan();
+  const { parseGamesXml } = require('../stores/steamAccount.cjs');
+  const xml = '<gamesList><games><game><appID>570</appID><name><![CDATA[Dota 2]]></name><hoursOnRecord>1,204.5</hoursOnRecord></game></games></gamesList>';
+  const owned = parseGamesXml(xml);
+  assert.deepStrictEqual(owned, [{ id: '570', name: 'Dota 2', minutes: 72270 }]);
+  store.data.steam = { owned };
+  lib.rebuild();
+  const dota = lib.view().find((g) => g.title === 'Dota 2');
+  assert.ok(dota && !dota.installed && dota.canInstall);
   const rl = games.filter((g) => normTitle(g.title) === normTitle('Rocket League'));
   assert.strictEqual(rl.length, 1);
   assert.ok(rl[0].alsoOn.length === 1);

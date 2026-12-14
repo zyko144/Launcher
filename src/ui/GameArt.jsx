@@ -5,7 +5,8 @@ import { LogoMark } from './Logo.jsx';
 // Image d'un jeu. kind : cover (portrait), hero (paysage). Sans image : une couverture générée
 // (couleurs tirées du nom, titre en grand) — aucun jeu n'est jamais affiché sans image.
 export function GameArt({ game, kind = 'cover', fontSize, eager = false }) {
-  const pick = kind === 'hero' || kind === 'bare' ? game.art.hero || game.art.cover : game.art.cover || null;
+  // Pas de couverture portrait ? On recadre le fond du jeu : une vraie image vaut mieux qu'une générée.
+  const pick = kind === 'hero' || kind === 'bare' ? game.art.hero || game.art.cover : game.art.cover || game.art.hero || null;
   const [failed, setFailed] = useState(null);
   useEffect(() => setFailed(null), [pick]);
   const src = pick && failed !== pick ? pick : null;

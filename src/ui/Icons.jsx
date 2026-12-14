@@ -19,6 +19,8 @@ const P = {
   loader: <path d="M12 3a9 9 0 1 0 9 9" />,
   cloud: <path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z" />,
   check: <path d="M5 12l5 5 9-10" />,
+  down: <path d="M6 9l6 6 6-6" />,
+  steam: <><circle cx="12" cy="12" r="9" /><circle cx="15" cy="9.5" r="2.5" /><circle cx="9" cy="15.5" r="1.8" /><path d="M3.6 13.6l4 1.7M10.6 14.6l3-3" /></>,
 };
 
 export function Icon({ name, size = 20, stroke = 1.8, className }) {

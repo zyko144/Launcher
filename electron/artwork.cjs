@@ -35,7 +35,7 @@ class Artwork {
     this.log = log || (() => {});
     this.queue = [];
     this.active = 0;
-    this.max = 4;
+    this.max = 6;
     this.pending = new Set();
     this.onUpdate = () => {};
     this.titleCache = this.readJson('titles.json', {});
@@ -130,7 +130,7 @@ class Artwork {
     if (!steamPath) return {};
     const base = path.join(steamPath, 'appcache', 'librarycache');
     const found = {};
-    const want = { cover: /^library_600x900(_2x)?\.jpg$/i, hero: /^library_hero\.jpg$/i, logo: /^logo\.png$/i };
+    const want = { cover: /^library_(capsule|600x900)(_2x)?\.jpg$/i, hero: /^library_hero(_2x)?\.jpg$/i, logo: /^logo(_2x)?\.png$/i };
     const look = (dir, prefix) => {
       let files = [];
       try { files = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -183,18 +183,28 @@ class Artwork {
     return id;
   }
 
-  async steamGridDb(title, key, have) {
+  async steamGridDb(g, key, have) {
     const apiKey = (this.getSettings().steamGridDbKey || '').trim();
     if (!apiKey) return;
     const h = { Authorization: `Bearer ${apiKey}` };
     const api = async (p) => {
-      try { const r = await this.fetch(`https://www.steamgriddb.com/api/v2/${p}`, { headers: h }); return r.ok ? (await r.json()).data : null; } catch { return null; }
+      try {
+        const r = await this.fetch(`https://www.steamgriddb.com/api/v2/${p}`, { headers: h });
+        if (!r.ok) { this.log('steamgriddb', r.status, p); return null; }
+        return (await r.json()).data;
+      } catch (e) { this.log('steamgriddb', e.message); return null; }
     };
-    const results = await api(`search/autocomplete/${encodeURIComponent(title)}`);
-    if (!results || !results.length) return;
-    const n = normTitle(title);
-    const game = results.find((r) => normTitle(r.name) === n) || results[0];
-    const tasks = { cover: `grids/game/${game.id}?dimensions=600x900,342x482,660x930&types=static`, hero: `heroes/game/${game.id}?types=static`, logo: `logos/game/${game.id}?types=static` };
+    // Identifiant direct pour Steam, sinon recherche par nom.
+    let ref = null;
+    if (g.platform === 'steam') ref = `steam/${g.storeId}`;
+    if (!ref) {
+      const results = await api(`search/autocomplete/${encodeURIComponent(g.title || '')}`);
+      if (!results || !results.length) return;
+      const n = normTitle(g.title);
+      const game = results.find((r) => normTitle(r.name) === n) || results.find((r) => normTitle(r.name).startsWith(n)) || results[0];
+      ref = `game/${game.id}`;
+    }
+    const tasks = { cover: `grids/${ref}?dimensions=600x900,342x482,660x930&types=static`, hero: `heroes/${ref}?types=static`, logo: `logos/${ref}?types=static` };
     for (const [kind, p] of Object.entries(tasks)) {
       if (have[kind]) continue;
       const list = await api(p);
@@ -219,7 +229,7 @@ class Artwork {
       const id = await this.steamSearch(g.title);
       if (id) await this.steamCdn(id, key, have);
     }
-    if (!have.cover || !have.hero || !have.logo) await this.steamGridDb(g.title || '', key, have);
+    if (!have.cover || !have.hero || !have.logo) await this.steamGridDb(g, key, have);
     const d = this.gameDir(key);
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, 'done.json'), JSON.stringify({ at: Date.now(), have }));

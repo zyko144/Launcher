@@ -3,6 +3,7 @@ import { Generated } from './GameArt.jsx';
 
 // Fond plein écran : l'image du jeu choisi, en fondu enchaîné quand on change de jeu.
 export function Backdrop({ game, dim }) {
+  // dim : valeur animée de 0 (image nette) à 1 (floutée et assombrie), suit le défilement.
   const src = game ? game.art.hero || game.art.cover : null;
   const id = game ? `${game.key}|${src || 'gen'}` : 'none';
   return (
@@ -21,9 +22,7 @@ export function Backdrop({ game, dim }) {
         </motion.div>
       </AnimatePresence>
       <div className="backdrop-shade" />
-      <AnimatePresence>
-        {dim && <motion.div key="dim" className="backdrop-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} />}
-      </AnimatePresence>
+      <motion.div className="backdrop-dim" style={{ opacity: dim }} />
       <div className="backdrop-glow" />
     </div>
   );

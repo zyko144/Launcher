@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion';
 import { api, isDemo } from './api.js';
 import { supabase, loadProfile, pullLibrary, pushLibrary } from './cloud.js';
 import { accentFor } from './accent.js';
 import { Backdrop } from './ui/Backdrop.jsx';
 import { TopBar, Rail } from './ui/Chrome.jsx';
 import { Palette } from './ui/Palette.jsx';
-import { Home } from './pages/Home.jsx';
-import { Library } from './pages/Library.jsx';
+import { Feed } from './pages/Feed.jsx';
 import { Game } from './pages/Game.jsx';
 import { Settings } from './pages/Settings.jsx';
 import { Login } from './pages/Login.jsx';
@@ -36,6 +35,11 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [demoShot, setDemoShot] = useState(null);
+  const [progress, setProgress] = useState({});
+  const [scrollReq, setScrollReq] = useState(null);
+  const [section, setSection] = useState('home');
+  const dim = useMotionValue(0);
+  const feedScroll = useRef(null);
   const gamesRef = useRef([]);
   gamesRef.current = lib.games;
 
@@ -51,6 +55,7 @@ export default function App() {
       api.onLibrary((r) => setLib((l) => ({ ...l, ...r }))),
       api.onGameState((key, st) => setStates((s) => ({ ...s, [key]: st }))),
       api.onSession(() => { setTimeout(() => syncRef.current && syncRef.current(), 800); }),
+      api.onProgress((key, pr) => setProgress((s) => ({ ...s, [key]: pr }))),
     ];
     return () => offs.forEach((o) => o && o());
   }, []);
@@ -93,7 +98,14 @@ export default function App() {
   }, [session && session.user.id]);
 
   // Couleur d'accent du jeu affiché
-  const shown = page === 'game' ? current : page === 'library' ? byKey.get(previewKey) || focus || games[0] : focus || games[0];
+  const inFeed = page === 'home' || page === 'library';
+  const shown = page === 'game' ? current : inFeed && section === 'library' ? byKey.get(previewKey) || focus || games[0] : focus || games.find((g) => g.lastPlayed) || games[0];
+
+  // Flou du fond : suit le défilement dans l'accueil, plein dans les réglages, net sur la fiche d'un jeu.
+  useEffect(() => {
+    if (page === 'settings') animate(dim, 1, { duration: 0.5 });
+    if (page === 'game') animate(dim, 0, { duration: 0.6 });
+  }, [page]);
   useEffect(() => {
     let alive = true;
     accentFor(shown).then((c) => { if (alive) document.documentElement.style.setProperty('--accent', c); });
@@ -122,10 +134,22 @@ export default function App() {
   };
   const favorite = async (g) => { await api.setFavorite(g.key, !g.favorite); if (session) setTimeout(() => syncRef.current(), 400); };
   const openGame = (g) => { setGameKey(g.key); setPage('game'); };
-  const go = (p) => { setPage(p); if (p !== 'library') setPreviewKey(null); };
+  const go = (p) => {
+    if ((p === 'home' || p === 'library') && inFeed) { setScrollReq({ to: p, t: Date.now() }); setSection(p); return; }
+    if (p === 'home' || p === 'library') { feedScroll.current = null; setSection(p); setPage(p); return; }
+    setPage(p);
+  };
   const logout = async () => { await supabase.auth.signOut(); setGuest(false); localStorage.removeItem('pulse-guest'); };
   const asGuest = () => { setGuest(true); localStorage.setItem('pulse-guest', '1'); };
   const rescan = async () => { const r = await api.rescan(); setLib((l) => ({ ...l, ...r })); };
+
+  const goFeed = (where) => {
+    setPage('home');
+    setTimeout(() => {
+      const el = document.querySelector('.feed');
+      if (el) el.scrollTo({ top: where === 'library' ? window.innerHeight : where === 'mid' ? window.innerHeight * 0.35 : 0 });
+    }, 60);
+  };
 
   // Mode démo : l'appli se place sur chaque écran pour les captures automatiques.
   useEffect(() => api.onDemo((name) => {
@@ -135,12 +159,13 @@ export default function App() {
     const installed = gs.filter((g) => g.installed);
     if (name === 'login') setShowLogin(true);
     else setShowLogin(false);
-    if (name === 'home') { setFocusKey(gs[0] && gs[0].key); setPage('home'); }
-    if (name === 'home-2') { const g = installed[2] || gs[2]; setFocusKey(g && g.key); setPage('home'); }
-    if (name === 'library') { setFilter('all'); setPage('library'); }
-    if (name === 'library-epic') { setFilter('epic'); setPage('library'); }
+    if (name === 'home') { setFocusKey(null); goFeed('home'); }
+    if (name === 'home-2') { const g = installed[2] || gs[2]; setFocusKey(g && g.key); goFeed('home'); }
+    if (name === 'scroll-mid') { setFocusKey(null); goFeed('mid'); }
+    if (name === 'library') { setFilter('all'); goFeed('library'); }
+    if (name === 'library-epic') { setFilter('epic'); goFeed('library'); }
     if (name === 'game') { const g = gs.find((x) => x.platform === 'epic') || gs[1]; if (g) openGame(g); }
-    if (name === 'palette') { setPage('home'); setTimeout(() => setPalette('r'), 300); }
+    if (name === 'palette') { goFeed('home'); setTimeout(() => setPalette('r'), 300); }
     if (name === 'settings') setPage('settings');
     setTimeout(() => api.demoReady(name), 900);
   }), []);
@@ -150,16 +175,20 @@ export default function App() {
 
   return (
     <div className="app">
-      <Backdrop game={shown} dim={page === 'library' || page === 'settings'} />
+      <Backdrop game={shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
-      <Rail page={page} go={go} />
+        solid={(inFeed && section === 'library') || page === 'settings'} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+      <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence mode="wait">
-        <motion.main key={page === 'game' ? `game-${gameKey}` : page} className="page" {...pageMotion}>
-          {page === 'home' && <Home games={games} focus={focus} setFocus={(g) => setFocusKey(g.key)} states={states} onPlay={play} onInstall={install} onFavorite={favorite} openGame={openGame} />}
-          {page === 'library' && <Library games={games} platforms={lib.platforms} onOpen={openGame} onPlay={play} setFocusPreview={(g) => setPreviewKey(g.key)} filter={filter} setFilter={setFilter} />}
-          {page === 'game' && <Game game={current} state={states[gameKey]} onPlay={play} onInstall={install} onFavorite={favorite} back={() => go('library')} />}
+        <motion.main key={page === 'game' ? `game-${gameKey}` : inFeed ? 'feed' : page} className="page" {...pageMotion}>
+          {inFeed && (
+            <Feed section={section} onSection={setSection} scrollReq={scrollReq} dim={dim}
+              initialScroll={feedScroll.current} saveScroll={(v) => { feedScroll.current = v; }}
+              homeProps={{ games, focus, setFocus: (g) => setFocusKey(g.key), states, progress, onPlay: play, onInstall: install, onFavorite: favorite, openGame }}
+              libraryProps={{ games, platforms: lib.platforms, onOpen: openGame, onPlay: play, setFocusPreview: (g) => setPreviewKey(g.key), filter, setFilter, progress }} />
+          )}
+          {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} />}
           {page === 'settings' && <Settings profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
         </motion.main>
       </AnimatePresence>

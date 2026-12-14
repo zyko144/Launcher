@@ -57,7 +57,8 @@ img { -webkit-user-drag: none; }
 .backdrop-glow { position: absolute; width: 60vw; height: 60vw; left: -20vw; bottom: -36vw; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 30%, transparent), transparent 65%); filter: blur(20px); opacity: 0.55; transition: background 0.8s var(--ease); pointer-events: none; }
 
 /* ---------- barre haute ---------- */
-.topbar { position: absolute; z-index: 20; top: 0; left: 0; right: 0; height: 76px; display: flex; align-items: center; padding: 0 18px 0 30px; -webkit-app-region: drag; }
+.topbar { position: absolute; z-index: 20; top: 0; left: 0; right: 0; height: 76px; display: flex; align-items: center; padding: 0 18px 0 30px; -webkit-app-region: drag; transition: background 0.5s var(--ease); }
+.topbar.solid { background: linear-gradient(180deg, rgba(5, 6, 10, 0.92) 0%, rgba(5, 6, 10, 0.7) 60%, rgba(5, 6, 10, 0) 100%); }
 .topbar > * { -webkit-app-region: no-drag; }
 .topbar .brand { display: flex; align-items: center; gap: 10px; }
 .search-pill {
@@ -124,7 +125,7 @@ img { -webkit-user-drag: none; }
 .recents { position: absolute; right: 40px; bottom: 40px; left: 300px; overflow: visible; display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
 .recents-label { font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); }
 .recents-row { display: flex; align-items: flex-end; gap: 12px; }
-.recent { position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 14px; flex-shrink: 0; transition: width 0.45s var(--ease), height 0.45s var(--ease), transform 0.3s var(--ease); -webkit-box-reflect: below 6px linear-gradient(transparent 64%, rgba(255, 255, 255, 0.16)); }
+.recent { position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 14px; flex-shrink: 0; transition: width 0.45s var(--ease), height 0.45s var(--ease), transform 0.3s var(--ease); }
 .recent:hover { transform: translateY(-4px); }
 .recent .frame { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.14); }
 .recent.active .frame { outline: 2px solid #fff; outline-offset: 3px; }
@@ -236,3 +237,22 @@ img { -webkit-user-drag: none; }
 .recents-row { flex-wrap: nowrap; }
 @media (max-width: 1320px) { .recent:nth-child(n+6) { display: none; } }
 @media (max-height: 760px) { .home-hero { bottom: 210px; } .hero-title { font-size: clamp(56px, 8vw, 120px); } }
+
+/* accueil + bibliothèque sur une page qui défile */
+.feed { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scroll-snap-type: y proximity; scroll-behavior: auto; }
+.feed-hero { position: relative; height: 100vh; scroll-snap-align: start; transform-origin: 30% 70%; will-change: opacity, transform, filter; }
+.feed-lib { position: relative; min-height: 100vh; scroll-snap-align: start; padding: 96px 48px 64px 110px; }
+.scroll-hint { position: absolute; left: 112px; bottom: 40px; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 10px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); color: var(--muted); font-weight: 600; font-size: 12px; cursor: pointer; transition: color 0.2s, background 0.2s; }
+.scroll-hint:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.scroll-hint svg { animation: nudge 2.2s var(--ease) infinite; }
+@keyframes nudge { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(3px); } }
+.recent .hours { position: absolute; right: 10px; top: 8px; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.btn-play.installing { position: relative; overflow: hidden; background: rgba(255, 255, 255, 0.16); color: #fff; opacity: 1; box-shadow: none; }
+.btn-play.installing .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; transition: width 0.8s var(--ease); }
+.btn-play.installing > svg, .btn-play.installing > span:not(.fill) { position: relative; mix-blend-mode: difference; color: #fff; }
+.card-progress { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+.card-progress i { display: block; height: 100%; background: #fff; transition: width 0.8s var(--ease); }
+.steam-acc { display: flex; align-items: center; gap: 14px; }
+.steam-badge { width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(140deg, #1b2838, #2a475e); display: flex; align-items: center; justify-content: center; }
+.warn { color: #ffb86b; font-size: 13px; margin-top: 10px; max-width: 640px; }
+details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 14px; }

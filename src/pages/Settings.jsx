@@ -37,7 +37,8 @@ export function Settings({ profile, email, platforms, onLogout, onLogin, onResca
             </div>
           )}
         </>)}
-        {panel(1, <>
+        {panel(1, <SteamPanel />)}
+        {panel(2, <>
           <h2>Plateformes détectées</h2>
           <p>Pulse lit les jeux installés par chaque launcher, sans rien modifier. Steam et Epic sont démarrés en arrière-plan, sans fenêtre, quand un de leurs jeux est lancé. Les jeux GOG démarrent directement.</p>
           <div className="plat-list">
@@ -49,7 +50,7 @@ export function Settings({ profile, email, platforms, onLogout, onLogin, onResca
             <button className="btn-ghost" onClick={rescan} disabled={scanning}><Icon name="refresh" size={16} className={scanning ? 'spin' : ''} />{scanning ? 'Recherche…' : 'Rechercher à nouveau'}</button>
           </div>
         </>)}
-        {panel(2, <>
+        {panel(3, <>
           <h2>Images des jeux</h2>
           <p>Pulse prend les images officielles (Steam, Epic) puis cherche le même jeu sur le magasin Steam. Pour les jeux qui n'y sont pas, ajoute une clé SteamGridDB, la base d'images de jeux gratuite : <a onClick={() => api.openExternal('https://www.steamgriddb.com/profile/preferences/api')}>créer ma clé</a>.</p>
           <div className="row">
@@ -58,11 +59,59 @@ export function Settings({ profile, email, platforms, onLogout, onLogin, onResca
             {saved && <span className="ok">Enregistrée · images en cours de recherche</span>}
           </div>
         </>)}
-        {panel(3, <>
+        {panel(4, <>
           <h2>À propos</h2>
           <p style={{ margin: 0 }}>Pulse {s ? s.version : ''} · un seul launcher pour tous tes jeux.</p>
         </>)}
       </div>
     </div>
+  );
+}
+
+function SteamPanel() {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState('');
+  useEffect(() => { api.steamStatus().then(setSt); }, []);
+  const run = async (fn) => { setBusy(true); try { setSt(await fn()); } finally { setBusy(false); } };
+  if (!st) return <h2>Compte Steam</h2>;
+  const c = st.connected;
+  return (
+    <>
+      <h2>Compte Steam</h2>
+      <p>Connecte ton compte Steam pour voir <b>tous</b> tes jeux, même ceux jamais installés sur ce PC, et les installer depuis Pulse. Steam télécharge le jeu en arrière-plan ; la progression s'affiche ici.</p>
+      {c ? (
+        <>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <div className="steam-acc">
+              <span className="steam-badge"><Icon name="steam" size={24} /></span>
+              <div><b style={{ display: 'block', fontSize: 16 }}>{c.persona}</b><small style={{ color: 'var(--faint)' }}>{c.error ? 'Liste des jeux non récupérée' : `${c.count} jeux possédés`}</small></div>
+            </div>
+            <div className="row">
+              <button className="btn-ghost" disabled={busy} onClick={() => run(() => api.steamConnect(c.steamId, c.persona))}><Icon name="refresh" size={16} className={busy ? 'spin' : ''} />Actualiser</button>
+              <button className="btn-ghost" disabled={busy} onClick={() => run(api.steamLogin)}>Changer de compte</button>
+              <button className="btn-ghost" disabled={busy} onClick={() => run(api.steamDisconnect)}>Déconnecter</button>
+            </div>
+          </div>
+          {c.error === 'private' && <div className="warn">Ton profil Steam cache tes jeux. Dans Steam : Profil › Modifier le profil › Paramètres de confidentialité › « Détails des jeux » sur Public. Ou ajoute une clé API Steam ci-dessous.</div>}
+          {c.error && c.error !== 'private' && <div className="warn">Steam ne répond pas pour l'instant ({c.error}). Réessaie avec Actualiser.</div>}
+        </>
+      ) : (
+        <div className="row">
+          {st.local.slice(0, 3).map((a) => (
+            <button key={a.steamId} className="btn-ghost" disabled={busy} onClick={() => run(() => api.steamConnect(a.steamId, a.persona))}><Icon name="steam" size={16} />Utiliser {a.persona}</button>
+          ))}
+          <button className="btn-play" style={{ height: 44, padding: '0 22px', fontSize: 14 }} disabled={busy} onClick={() => run(api.steamLogin)}><Icon name="steam" size={17} />Se connecter avec Steam</button>
+        </div>
+      )}
+      <details className="adv">
+        <summary>Clé API Steam (si ton profil doit rester privé)</summary>
+        <p style={{ marginTop: 10 }}>Crée une clé gratuite sur <a onClick={() => api.openExternal('https://steamcommunity.com/dev/apikey')}>steamcommunity.com/dev/apikey</a> (domaine : localhost). Elle reste sur ce PC.</p>
+        <div className="row">
+          <input className="input" value={key} onChange={(e) => setKey(e.target.value)} placeholder={st.hasApiKey ? 'Clé enregistrée' : 'Clé API Steam'} aria-label="Clé API Steam" spellCheck={false} />
+          <button className="btn-ghost" disabled={busy} onClick={() => run(() => api.steamApiKey(key))}>Enregistrer</button>
+        </div>
+      </details>
+    </>
   );
 }

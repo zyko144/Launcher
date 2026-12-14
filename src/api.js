@@ -18,7 +18,12 @@ const web = {
   mergeCloud: async () => ({}),
   openExternal: async (u) => { window.open(u, '_blank'); },
   win: () => {},
-  onLibrary: noop, onGameState: noop, onSession: noop, onDemo: noop, demoReady: () => {},
+  steamStatus: async () => ({ connected: { steamId: '7656119', persona: 'Ath', count: 214, error: null }, local: [{ steamId: '7656119', persona: 'Ath' }], hasApiKey: false }),
+  steamConnect: async () => web.steamStatus(),
+  steamLogin: async () => web.steamStatus(),
+  steamDisconnect: async () => ({ connected: null, local: [{ steamId: '7656119', persona: 'Ath' }], hasApiKey: false }),
+  steamApiKey: async () => web.steamStatus(),
+  onLibrary: noop, onGameState: noop, onSession: noop, onDemo: noop, onProgress: noop, demoReady: () => {},
 };
 
 export const api = typeof window !== 'undefined' && window.pulse ? window.pulse : web;

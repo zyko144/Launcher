@@ -6,7 +6,7 @@ import { platformName, playtime, PLATFORMS } from '../format.js';
 
 const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, filter, setFilter }) {
+export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, filter, setFilter, embedded, progress = {} }) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('recent');
   const counts = (platforms && platforms.detected) || {};
@@ -26,8 +26,9 @@ export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, fil
   const chip = (id, label, n) => (
     <button key={id} className={`fchip ${filter === id ? 'on' : ''}`} onClick={() => setFilter(id)}>{label}{n != null && <i>{n}</i>}</button>
   );
+  const Wrap = embedded ? 'div' : 'div';
   return (
-    <div className="page-scroll">
+    <Wrap className={embedded ? 'lib-embedded' : 'page-scroll'}>
       <div className="lib-head">
         <h1>Bibliothèque</h1>
         <span className="count">{list.length} jeu{list.length > 1 ? 'x' : ''}</span>
@@ -62,11 +63,12 @@ export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, fil
               <span className="badge">{platformName(g.platform)}</span>
               {g.favorite && <span className="fav"><Icon name="starFill" size={16} /></span>}
               <div className="overlay"><b>{g.title}</b><small>{g.installed ? playtime(g.playtime) : 'Non installé'}</small></div>
+              {progress[g.key] && !progress[g.key].done && <span className="card-progress"><i style={{ width: `${progress[g.key].pct || 2}%` }} /></span>}
               {g.installed && <button className="quick" aria-label={`Jouer à ${g.title}`} onClick={(e) => { e.stopPropagation(); onPlay(g); }}><Icon name="play" size={13} /></button>}
             </motion.div>
           ))}
         </div>
       )}
-    </div>
+    </Wrap>
   );
 }

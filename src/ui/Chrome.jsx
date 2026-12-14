@@ -14,7 +14,7 @@ export function Avatar({ profile, size = 36 }) {
   );
 }
 
-export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing }) {
+export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing, solid }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings
     return () => window.removeEventListener('mousedown', h);
   }, [open]);
   return (
-    <header className="topbar">
+    <header className={`topbar ${solid ? 'solid' : ''}`}>
       <div className="brand"><LogoMark size={30} /></div>
       <button className="search-pill glass" onClick={onSearch} aria-label="Rechercher (Ctrl+K)">
         <Icon name="search" size={16} />
@@ -87,7 +87,16 @@ export function Rail({ page, go }) {
   );
 }
 
-export function PlayButton({ game, state, onPlay, onInstall }) {
+export function PlayButton({ game, state, progress, onPlay, onInstall }) {
+  if (progress && !progress.done) {
+    const pct = Math.round(progress.pct || 0);
+    return (
+      <button className="btn-play installing" disabled>
+        <span className="fill" style={{ width: `${Math.max(4, pct)}%` }} />
+        <Icon name="download" size={16} /><span>{pct > 0 ? `Installation ${pct} %` : "Préparation…"}</span>
+      </button>
+    );
+  }
   if (state === 'launching') return <button className="btn-play" disabled><Icon name="loader" size={16} className="spin" />Lancement…</button>;
   if (state === 'running') return <button className="btn-play" disabled><Icon name="check" size={16} />En jeu</button>;
   if (!game.installed && game.installing) return <button className="btn-play" disabled><Icon name="loader" size={16} className="spin" />Installation…</button>;

@@ -5,7 +5,7 @@ import { HeroTitle } from './Home.jsx';
 import { platformName, playtime, relative, size } from '../format.js';
 import { api } from '../api.js';
 
-export function Game({ game, state, onPlay, onInstall, onFavorite, back }) {
+export function Game({ game, state, progress, onPlay, onInstall, onFavorite, back }) {
   if (!game) return null;
   const stats = [
     ['Temps de jeu', playtime(game.playtime)],
@@ -27,7 +27,7 @@ export function Game({ game, state, onPlay, onInstall, onFavorite, back }) {
           ))}
         </div>
         <div className="hero-actions">
-          <PlayButton game={game} state={state} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} />
+          <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} />
           <button className={`btn-round glass ${game.favorite ? 'on' : ''}`} onClick={() => onFavorite(game)} aria-label={game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name={game.favorite ? 'starFill' : 'star'} /></button>
           {game.installDir && <button className="btn-round glass" onClick={() => api.openFolder(game.key)} aria-label="Ouvrir le dossier du jeu"><Icon name="folder" /></button>}
           <button className="btn-round glass" onClick={() => api.refreshArt(game.key)} aria-label="Rechercher de nouvelles images"><Icon name="refresh" /></button>

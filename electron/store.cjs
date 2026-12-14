@@ -6,9 +6,9 @@ const path = require('path');
 class LocalStore {
   constructor(file) {
     this.file = file;
-    this.data = { favorites: {}, playtime: {}, lastPlayed: {}, settings: { steamGridDbKey: '' }, hidden: {} };
+    this.data = { favorites: {}, playtime: {}, lastPlayed: {}, settings: { steamGridDbKey: '', steamApiKey: '' }, hidden: {}, steam: null };
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch {}
-    this.data.settings = { steamGridDbKey: '', ...(this.data.settings || {}) };
+    this.data.settings = { steamGridDbKey: '', steamApiKey: '', ...(this.data.settings || {}) };
   }
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
