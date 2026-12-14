@@ -26,10 +26,12 @@ function storeLinks(game, d) {
     riot: 'https://www.riotgames.com/fr',
   };
   const links = [];
-  if (d && d.storeUrl) links.push({ label: 'Steam', url: d.storeUrl });
-  for (const p of [game.platform, ...game.alsoOn]) if (by[p] && !links.some((l) => l.label === platformName(p))) links.push({ label: platformName(p), url: by[p] });
+  if (d && d.storeUrl) links.push({ key: 'steam', label: 'Steam', url: d.storeUrl });
+  for (const p of [game.platform, ...game.alsoOn]) if (by[p] && !links.some((l) => l.key === p)) links.push({ key: p, label: platformName(p), url: by[p] });
   return links;
 }
+
+const tone = (pct) => (pct >= 80 ? 'good' : pct >= 60 ? 'mid' : 'bad');
 
 export function Stars({ pct, size = 18 }) {
   const row = (cls) => (
@@ -111,18 +113,6 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
                 <span className="chip">{platformName(game.platform)}</span>
                 {d && d.genres.slice(0, 3).map((g) => <span key={g} className="chip">{g}</span>)}
               </div>
-              {d && d.reviews && (
-                <div className="g-rating">
-                  <Stars pct={d.reviews.pct} />
-                  <b>{(d.reviews.pct / 20).toFixed(1).replace('.', ',')}</b>
-                  <span>{d.reviews.total.toLocaleString('fr-FR')} évaluations · {d.reviews.label}</span>
-                </div>
-              )}
-              {links.length > 0 && (
-                <div className="g-links">
-                  {links.map((l) => <button key={l.label} className="g-link" onClick={() => api.openExternal(l.url)}>{l.label}<Icon name="external" size={13} /></button>)}
-                </div>
-              )}
             </div>
             <div className="g-actions">
               <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} />
@@ -130,6 +120,32 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
               {game.installDir && <button className="btn-round glass" onClick={() => api.openFolder(game.key)} aria-label="Ouvrir le dossier du jeu"><Icon name="folder" /></button>}
             </div>
           </motion.div>
+
+          {(d || links.length > 0) && (
+            <motion.div className="g-scorebar" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease, delay: 0.1 }}>
+              {d && d.reviews && (
+                <div className={`g-score-block tone-${tone(d.reviews.pct)}`}>
+                  <Stars pct={d.reviews.pct} size={20} />
+                  <b className="g-score-num">{(d.reviews.pct / 20).toFixed(1).replace('.', ',')}<small>/5</small></b>
+                  <div className="g-score-txt">
+                    <b>{d.reviews.label}</b>
+                    <span>{d.reviews.total.toLocaleString('fr-FR')} évaluations · {d.reviews.pct} % positives</span>
+                  </div>
+                </div>
+              )}
+              {d && d.metacritic && (
+                <div className="g-score-block">
+                  <span className={`mc big ${d.metacritic.score >= 75 ? 'good' : d.metacritic.score >= 50 ? 'mid' : 'bad'}`}>{d.metacritic.score}</span>
+                  <div className="g-score-txt"><b>Metacritic</b><span>Note de la presse</span></div>
+                </div>
+              )}
+              {links.length > 0 && (
+                <div className="g-links">
+                  {links.map((l) => <button key={l.label} className={`g-link store-${l.key}`} onClick={() => api.openExternal(l.url)}>Voir sur {l.label}<Icon name="external" size={13} /></button>)}
+                </div>
+              )}
+            </motion.div>
+          )}
 
           <div className="g-grid">
             <motion.section className="g-card" {...reveal(0.05)}>
@@ -142,7 +158,6 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
             </motion.section>
             <motion.section className="g-card g-facts2" {...reveal(0.12)}>
               {facts.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}
-              {d && d.metacritic && <div><span>Metacritic</span><b className={`mc ${d.metacritic.score >= 75 ? 'good' : d.metacritic.score >= 50 ? 'mid' : 'bad'}`}>{d.metacritic.score}</b></div>}
             </motion.section>
           </div>
 
