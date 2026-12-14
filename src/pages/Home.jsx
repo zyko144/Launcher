@@ -43,7 +43,7 @@ export function Home({ games, focus, setFocus, states, onPlay, onInstall, onFavo
           <div className="eyebrow">{label} · {platformName(game.platform)}</div>
           <HeroTitle game={game} />
           <div className="hero-meta">
-            <span className="chip"><b>{playtime(game.playtime)}</b>{game.playtime ? 'de jeu' : ''}</span>
+            {(game.playtime > 0 || !game.lastPlayed) && <span className="chip"><b>{playtime(game.playtime)}</b>{game.playtime ? 'de jeu' : ''}</span>}
             {game.lastPlayed && <span className="chip">Dernière session <b>{relative(game.lastPlayed)}</b></span>}
             {!game.installed && <span className="chip">Non installé</span>}
           </div>

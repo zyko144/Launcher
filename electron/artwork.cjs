@@ -23,7 +23,7 @@ function safeKey(key) { return key.replace(/[^a-z0-9_.-]/gi, '_').toLowerCase();
 function normTitle(s) {
   return String(s || '').toLowerCase()
     .replace(/[™®©]/g, '').replace(/&/g, 'and')
-    .replace(/\b(the|edition|game of the year|goty|definitive|deluxe|standard|remastered|complete|ultimate)\b/g, '')
+    .replace(/\b(the|edition|game of the year|goty|definitive|deluxe|standard|remastered|complete|ultimate|legacy|enhanced|version originale)\b/g, '')
     .replace(/[^a-z0-9]+/g, '');
 }
 
@@ -231,7 +231,7 @@ class Artwork {
     if (c !== undefined) return c;
     let out = null;
     try {
-      const res = await this.fetch(`https://store.steampowered.com/api/appdetails?appids=${appId}&filters=basic&l=french`);
+      const res = await this.fetch(`https://store.steampowered.com/api/appdetails?appids=${appId}&filters=basic&l=english`);
       if (res.status === 429) return undefined;
       if (res.ok) {
         const data = await res.json();

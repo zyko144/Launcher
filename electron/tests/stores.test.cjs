@@ -72,6 +72,8 @@ test('applications installées : bon launcher reconnu', () => {
 test('titres : même jeu reconnu malgré ® et éditions', () => {
   assert.strictEqual(normTitle('Rocket League®'), normTitle('Rocket League'));
   assert.strictEqual(normTitle('The Witcher 3: Wild Hunt'), normTitle('Witcher 3 Wild Hunt'));
+  assert.strictEqual(normTitle('Grand Theft Auto V Version originale'), normTitle('Grand Theft Auto V'));
+  assert.strictEqual(normTitle('Grand Theft Auto V Legacy'), normTitle('Grand Theft Auto V'));
 });
 
 test('bibliothèque : un jeu sur deux boutiques = une carte, copie installée d\'abord', async () => {
