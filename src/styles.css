@@ -400,6 +400,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px; mar
 
 /* icônes des launchers */
 .pf-icon { border-radius: 6px; flex-shrink: 0; object-fit: contain; }
+img.pf-icon[src*="steam"], img.pf-icon[src*="epic"] { border-radius: 0; }
 .pf-fallback { display: inline-flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: 700; }
 
 /* onglets des réglages */

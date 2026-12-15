@@ -18,7 +18,7 @@ export function SteamSetup({ onDone }) {
   return (
     <motion.div className="modal-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div className="modal glass setup" initial={{ y: 20, scale: 0.97, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}>
-        <span className="steam-badge big"><Icon name="steam" size={30} /></span>
+        <span className="steam-badge big"><PlatformIcon platform="steam" size={34} /></span>
         {c && !c.error ? (
           <>
             <span className="step-ok"><Icon name="check" size={14} stroke={2.6} />Compte vérifié</span>
