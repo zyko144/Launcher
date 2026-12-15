@@ -9,3 +9,7 @@ obj/
 *.user
 .vs/
 electron/defaults.json
+src-tauri/target/
+crates/*/target/
+src-tauri/gen/
+Cargo.lock.bak

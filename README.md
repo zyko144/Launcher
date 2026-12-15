@@ -1,10 +1,10 @@
 # Pulse
 
 Un seul launcher pour tous tes jeux PC : Steam, Epic Games, GOG, EA, Ubisoft, Rockstar, Battle.net et Riot.
-Electron + React (Vite), comptes Supabase, interface sombre en verre dépoli avec transitions fluides.
+Rust (Tauri 2) + React (Vite), comptes Supabase, interface sombre en verre dépoli avec transitions fluides. Léger : ~10 Mo, peu de mémoire.
 
 ## Télécharger
-Chaque commit sur `main` construit Pulse sur Windows : **Releases › dernier** → `Pulse Setup x.y.z.exe` (installateur) ou `Pulse-portable-x.y.z.exe` (sans installation).
+Chaque commit construit Pulse sur Windows : **Releases › dernier** → `Pulse-Setup-x.y.z.exe` (installateur) ou `Pulse-portable-x.y.z.exe` (sans installation).
 Les captures d'écran de chaque build sont sur la branche `captures`.
 
 ## Ce que fait Pulse
@@ -22,21 +22,21 @@ Les captures d'écran de chaque build sont sur la branche `captures`.
 | GOG | registre `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` |
 | EA, Ubisoft, Rockstar, Battle.net, Riot | « Applications installées » de Windows (clés Uninstall du registre) |
 
-Les fichiers des boutiques sont seulement lus, jamais modifiés. Données de Pulse : `%APPDATA%\Pulse\` (`pulse.json`, `art\`, `erreurs.log`).
+Les fichiers des boutiques sont seulement lus, jamais modifiés. Données de Pulse : `%APPDATA%\com.ath.pulse\` (`pulse.json`, `art\`, `details\`, `erreurs.log`).
 
 ## Commandes
 ```powershell
 npm install
-npm run dev        # interface + Electron en direct
-npm run demo       # fausses boutiques du dossier demo/
-npm test           # tests des lecteurs de boutiques
-npm run dist       # installateur + portable dans release/
+npm run dev        # Pulse en direct (Rust + interface)
+npm test           # tests du cœur Rust (boutiques, fusion, textes)
+npm run dist       # installateur dans src-tauri/target/release/bundle/nsis/
 ```
 
 ## Organisation
 | Dossier | Contenu |
 | --- | --- |
-| `electron/` | Processus principal : lecture des boutiques, images, lancement, temps de jeu |
+| `crates/pulse-core/` | Cœur en Rust : lecture des boutiques, images, fiches, lancement, temps de jeu |
+| `src-tauri/` | Appli Tauri : fenêtre, commandes appelées par l'interface, images servies en local |
 | `src/` | Interface React (pages Accueil, Bibliothèque, Fiche jeu, Réglages, Connexion) |
 | `demo/` | Fausses boutiques pour les captures et les tests |
 | `controller/` | Moteur manette C# (zones mortes façon Steam, ViGEmBus), gardé pour le Controller Hub |

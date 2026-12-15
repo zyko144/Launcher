@@ -1,0 +1,165 @@
+//! Lancement et installation. Steam et Epic doivent tourner pour que leurs jeux démarrent (DRM) :
+//! Pulse les démarre en arrière-plan sans fenêtre (Steam -silent, Epic silent=true) puis lance le jeu.
+//! Les jeux GOG sont lancés directement par leur exécutable.
+use crate::model::Game;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(windows)]
+const DETACHED: u32 = 0x0000_0008 | 0x0000_0200; // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+
+fn spawn_detached(exe: &Path, args: &[String], cwd: Option<&Path>) -> std::io::Result<()> {
+    let mut c = Command::new(exe);
+    c.args(args);
+    if let Some(d) = cwd { c.current_dir(d); }
+    #[cfg(windows)]
+    c.creation_flags(DETACHED);
+    c.spawn().map(|_| ())
+}
+
+fn processes() -> System {
+    let mut s = System::new_with_specifics(RefreshKind::new().with_processes(ProcessRefreshKind::new().with_exe(UpdateKind::Always)));
+    s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new().with_exe(UpdateKind::Always));
+    s
+}
+
+pub fn is_running(image: &str) -> bool {
+    let s = processes();
+    let image = image.to_lowercase();
+    s.processes().values().any(|p| p.name().to_string_lossy().to_lowercase() == image)
+}
+
+/// Un programme du dossier du jeu est-il ouvert ?
+pub fn running_in(dir: &str) -> bool {
+    let d = dir.to_lowercase().replace('/', "\\");
+    let d = if d.ends_with('\\') { d } else { format!("{d}\\") };
+    processes().processes().values().any(|p| p.exe().map(|e| e.to_string_lossy().to_lowercase().replace('/', "\\").starts_with(&d)).unwrap_or(false))
+}
+
+pub async fn ensure_steam_silent(steam: Option<&Path>) {
+    if is_running("steam.exe") { return; }
+    let Some(exe) = steam.map(|s| s.join("steam.exe")).filter(|e| e.exists()) else { return };
+    let _ = spawn_detached(&exe, &["-silent".into()], None);
+    for _ in 0..40 { tokio::time::sleep(Duration::from_millis(500)).await; if is_running("steam.exe") { break; } }
+    tokio::time::sleep(Duration::from_millis(3500)).await; // laisse Steam se connecter
+}
+
+/// Redémarre Steam en arrière-plan (sans fenêtre) pour qu'il prenne en compte un nouveau jeu à télécharger.
+pub async fn restart_steam_silent(steam: Option<&Path>) {
+    let Some(exe) = steam.map(|s| s.join("steam.exe")).filter(|e| e.exists()) else { return };
+    if is_running("steam.exe") {
+        let _ = spawn_detached(&exe, &["-shutdown".into()], None);
+        for _ in 0..60 { tokio::time::sleep(Duration::from_millis(500)).await; if !is_running("steam.exe") { break; } }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+    let _ = spawn_detached(&exe, &["-silent".into()], None);
+}
+
+/// Bibliothèques Steam avec l'espace libre de leur disque.
+pub fn steam_libraries(steam: &Path) -> Vec<(PathBuf, u64, u64)> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    crate::stores::steam::library_paths(steam).into_iter().filter(|p| p.exists()).map(|p| {
+        let d = disks.list().iter().filter(|d| p.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
+        let (free, total) = d.map(|d| (d.available_space(), d.total_space())).unwrap_or((0, 0));
+        (p, free, total)
+    }).collect()
+}
+
+pub async fn ensure_epic_silent() {
+    if is_running("EpicGamesLauncher.exe") { return; }
+    let candidates = [r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe", r"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"];
+    let Some(exe) = candidates.iter().map(PathBuf::from).find(|p| p.exists()) else { return };
+    let _ = spawn_detached(&exe, &["-silent".into()], None);
+    for _ in 0..30 { tokio::time::sleep(Duration::from_millis(500)).await; if is_running("EpicGamesLauncher.exe") { break; } }
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+}
+
+/// Plus gros .exe d'un dossier (hors installateurs) : pour les jeux déclarés sans exécutable.
+pub fn biggest_exe(dir: &Path) -> Option<PathBuf> {
+    let skip_dir = regex::Regex::new(r"(?i)^(redist|_commonredist|directx|vcredist|__installer|support)$").unwrap();
+    let skip_exe = regex::Regex::new(r"(?i)(unins|setup|install|crash|report|redist|helper|launcherpatcher)").unwrap();
+    let mut best: Option<(u64, PathBuf)> = None;
+    fn walk(d: &Path, lvl: u8, sd: &regex::Regex, se: &regex::Regex, best: &mut Option<(u64, PathBuf)>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if p.is_dir() { if lvl < 2 && !sd.is_match(&name) { walk(&p, lvl + 1, sd, se, best); } continue; }
+            if !name.to_lowercase().ends_with(".exe") || se.is_match(&name) { continue; }
+            let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+            if best.as_ref().map(|(s, _)| size > *s).unwrap_or(true) { *best = Some((size, p)); }
+        }
+    }
+    walk(dir, 0, &skip_dir, &skip_exe, &mut best);
+    best.map(|(_, p)| p)
+}
+
+pub type StateCb = Arc<dyn Fn(&str, &str) + Send + Sync>;
+pub type SessionCb = Arc<dyn Fn(&str, u64) + Send + Sync>;
+
+pub struct Runner { pub on_state: StateCb, pub on_session: SessionCb, sessions: Mutex<HashSet<String>> }
+
+impl Runner {
+    pub fn new(on_state: StateCb, on_session: SessionCb) -> Arc<Self> { Arc::new(Runner { on_state, on_session, sessions: Mutex::new(HashSet::new()) }) }
+
+    pub async fn launch(self: &Arc<Self>, g: &Game, steam: Option<&Path>) -> Result<(), String> {
+        let title = g.title.clone().unwrap_or_default();
+        let l = g.launch.clone().ok_or_else(|| format!("Pas de moyen connu de lancer « {title} »."))?;
+        (self.on_state)(&g.key, "launching");
+        match l.kind.as_str() {
+            "steam" => { ensure_steam_silent(steam).await; open::that_detached(&l.target).map_err(|e| e.to_string())?; }
+            "epic" => { ensure_epic_silent().await; open::that_detached(&l.target).map_err(|e| e.to_string())?; }
+            "uri" => { open::that_detached(&l.target).map_err(|e| e.to_string())?; }
+            _ => {
+                let exe = if l.kind == "exe" { Some(PathBuf::from(&l.target)) } else { biggest_exe(Path::new(&l.target)) };
+                let exe = exe.filter(|e| e.exists()).ok_or_else(|| format!("Exécutable introuvable pour « {title} »."))?;
+                let cwd = l.cwd.map(PathBuf::from).or_else(|| exe.parent().map(|p| p.to_path_buf()));
+                spawn_detached(&exe, &l.args, cwd.as_deref()).map_err(|e| e.to_string())?;
+            }
+        }
+        self.track(g.clone());
+        Ok(())
+    }
+
+    pub async fn install(&self, g: &Game, steam: Option<&Path>) -> Result<(), String> {
+        let title = g.title.clone().unwrap_or_default();
+        let i = g.install.clone().ok_or_else(|| format!("Installe « {title} » depuis son launcher."))?;
+        if i.kind == "steam" { ensure_steam_silent(steam).await; }
+        if i.kind == "epic" { ensure_epic_silent().await; }
+        open::that_detached(&i.target).map_err(|e| e.to_string())
+    }
+
+    /// Le jeu tourne quand un programme de son dossier est ouvert ; le temps est compté jusqu'à sa fermeture.
+    fn track(self: &Arc<Self>, g: Game) {
+        let me = self.clone();
+        let Some(dir) = g.install_dir.clone() else {
+            tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(15)).await; (me.on_state)(&g.key, "idle"); });
+            return;
+        };
+        if !me.sessions.lock().unwrap().insert(g.key.clone()) { return; }
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            let mut start: Option<Instant> = None;
+            let mut tries = 0;
+            loop {
+                let d = dir.clone();
+                let running = tokio::task::spawn_blocking(move || running_in(&d)).await.unwrap_or(false);
+                match (start, running) {
+                    (None, true) => { start = Some(Instant::now()); (me.on_state)(&g.key, "running"); }
+                    (None, false) => { tries += 1; if tries > 36 { break; } }
+                    (Some(s), false) => { (me.on_session)(&g.key, ((s.elapsed().as_secs() + 30) / 60).max(1)); break; }
+                    (Some(_), true) => {}
+                }
+                tokio::time::sleep(Duration::from_secs(if start.is_some() { 10 } else { 5 })).await;
+            }
+            me.sessions.lock().unwrap().remove(&g.key);
+            (me.on_state)(&g.key, "idle");
+        });
+    }
+}

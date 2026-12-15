@@ -24,8 +24,8 @@ export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings
     return () => window.removeEventListener('mousedown', h);
   }, [open]);
   return (
-    <header className={`topbar ${solid ? 'solid' : ''}`}>
-      <div className="brand"><LogoMark size={30} /></div>
+    <header className={`topbar ${solid ? 'solid' : ''}`} data-tauri-drag-region>
+      <div className="brand" data-tauri-drag-region><LogoMark size={30} /></div>
       <button className="search-pill glass" onClick={onSearch} aria-label="Rechercher (Ctrl+K)">
         <Icon name="search" size={16} />
         <span>Rechercher un jeu</span>
@@ -93,7 +93,7 @@ export function PlayButton({ game, state, progress, onPlay, onInstall }) {
     return (
       <button className="btn-play installing" disabled>
         <span className="fill" style={{ width: `${Math.max(4, pct)}%` }} />
-        <Icon name="download" size={16} /><span>{pct > 0 ? `Installation ${pct} %` : "Préparation…"}</span>
+        <Icon name="download" size={16} /><span>{pct > 0 ? `${pct} %${progress.speed > 0 ? ` · ${(progress.speed / 1024 ** 2).toFixed(1).replace('.', ',')} Mo/s` : ''}` : 'Préparation…'}</span>
       </button>
     );
   }

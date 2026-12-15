@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { Icon } from './Icons.jsx';
+import { GameArt } from './GameArt.jsx';
+import { api } from '../api.js';
+import { size } from '../format.js';
+
+// Installateur de Pulse : choix du disque, puis Steam télécharge en arrière-plan sans aucune fenêtre.
+export function InstallDialog({ game, onClose, onStart }) {
+  const [libs, setLibs] = useState(null);
+  const [pick, setPick] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    (api.steamLibraries ? api.steamLibraries() : Promise.resolve([])).then((l) => {
+      setLibs(l || []);
+      const best = [...(l || [])].sort((a, b) => b.free - a.free)[0];
+      setPick(best ? best.path : null);
+    });
+  }, []);
+  const go = async () => { setBusy(true); try { await onStart(game, pick); onClose(); } finally { setBusy(false); } };
+  return (
+    <motion.div className="modal-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <motion.div className="modal glass" role="dialog" aria-label={`Installer ${game.title}`} initial={{ y: 20, scale: 0.97, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 10, opacity: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+        <div className="modal-head">
+          <div className="modal-thumb"><GameArt game={game} kind="cover" fontSize={9} eager /></div>
+          <div>
+            <span className="g-label" style={{ margin: 0 }}>Installer</span>
+            <h2>{game.title}</h2>
+            <p>Le téléchargement se fait en arrière-plan, sans ouvrir Steam. Tu suis la progression ici.</p>
+          </div>
+        </div>
+        <span className="g-label">Emplacement</span>
+        <div className="libs">
+          {!libs && <div className="lib-row"><span className="shimmer" /></div>}
+          {libs && libs.length === 0 && <p className="warn">Aucune bibliothèque Steam trouvée sur ce PC.</p>}
+          {libs && libs.map((l) => {
+            const used = l.total ? 1 - l.free / l.total : 0;
+            return (
+              <button key={l.path} className={`lib-row ${pick === l.path ? 'on' : ''}`} onClick={() => setPick(l.path)} aria-pressed={pick === l.path}>
+                <Icon name="folder" size={18} />
+                <div className="lib-info">
+                  <b>{l.path}</b>
+                  <span className="bar"><i style={{ width: `${Math.round(used * 100)}%` }} /></span>
+                  <small>{size(l.free) || '?'} libres sur {size(l.total) || '?'}</small>
+                </div>
+                {pick === l.path && <span className="g-wp-check" style={{ position: 'static' }}><Icon name="check" size={14} stroke={2.6} /></span>}
+              </button>
+            );
+          })}
+        </div>
+        <div className="modal-actions">
+          <button className="btn-ghost" onClick={onClose}>Annuler</button>
+          <button className="btn-play" style={{ height: 48 }} disabled={busy || !libs || libs.length === 0} onClick={go}><Icon name="download" size={17} />{busy ? 'Préparation…' : 'Installer'}</button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

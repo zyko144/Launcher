@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 // Pont vers Electron (window.pulse). Dans un navigateur : données d'exemple.
 import { mockLibrary } from './mock.js';
 
@@ -10,6 +12,7 @@ const web = {
   rescan: async () => mock,
   launch: async () => true,
   install: async () => true,
+  steamLibraries: async () => [{ path: 'C:\\Program Files (x86)\\Steam', free: 182 * 1024 ** 3, total: 476 * 1024 ** 3 }, { path: 'D:\\SteamLibrary', free: 734 * 1024 ** 3, total: 931 * 1024 ** 3 }],
   setFavorite: async (key, on) => { const g = mock.games.find((x) => x.key === key); if (g) g.favorite = on; return true; },
   openFolder: async () => true,
   refreshArt: async () => true,
@@ -38,5 +41,47 @@ const web = {
   onLibrary: noop, onGameState: noop, onSession: noop, onDemo: noop, onProgress: noop, demoReady: () => {},
 };
 
-export const api = typeof window !== 'undefined' && window.pulse ? window.pulse : web;
+// Pulse en Rust (Tauri) : mêmes fonctions, appelées par invoke ; événements écoutés par listen.
+function tauriApi() {
+  const call = (cmd, args) => invoke(cmd, args);
+  const on = (name, map) => (cb) => {
+    let off = null;
+    let dead = false;
+    listen(name, (e) => cb(...map(e.payload))).then((u) => { if (dead) u(); else off = u; });
+    return () => { dead = true; if (off) off(); };
+  };
+  return {
+    isElectron: true,
+    getLibrary: () => call('library_get'),
+    rescan: () => call('library_rescan'),
+    launch: (key) => call('game_launch', { key }),
+    install: (key, library) => call('game_install', { key, library: library || null }),
+    steamLibraries: () => call('steam_libraries'),
+    setFavorite: (key, on) => call('game_favorite', { key, on: !!on }),
+    openFolder: (key) => call('game_folder', { key }),
+    refreshArt: (key) => call('game_refresh_art', { key }),
+    details: (key) => call('game_details', { key }),
+    setWallpaper: (key, source) => call('game_wallpaper', { key, source: source ?? null }),
+    getSettings: () => call('settings_get'),
+    setSettings: (patch) => call('settings_set', { patch }),
+    mergeCloud: (rows) => call('cloud_merge', { rows: (rows || []).map((r) => ({ game_key: r.game_key, playtime_minutes: r.playtime_minutes || 0, last_played: r.last_played || null, favorite: !!r.favorite })) }),
+    openExternal: (url) => call('open_url', { url }),
+    win: (action) => { call('win', { action }); },
+    logError: (text) => { call('log_error', { text: String(text) }); },
+    steamStatus: () => call('steam_status'),
+    steamConnect: (steamId, persona) => call('steam_connect', { steamId, persona: persona || null }),
+    steamLogin: () => call('steam_login'),
+    steamDisconnect: () => call('steam_disconnect'),
+    steamApiKey: (key) => call('steam_api_key', { key }),
+    onLibrary: on('library:update', (p) => [p]),
+    onGameState: on('game:state', (p) => [p.key, p.state]),
+    onSession: on('game:session', (p) => [p.key, p.minutes]),
+    onProgress: on('game:progress', (p) => [p.key, p.progress]),
+    onDemo: on('demo:goto', (p) => [p]),
+    demoReady: (name) => { call('demo_ready', { name }); },
+  };
+}
+
+const isTauri = typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
+export const api = isTauri ? tauriApi() : typeof window !== 'undefined' && window.pulse ? window.pulse : web;
 export const isDemo = new URLSearchParams(location.search).has('demo') || !api.isElectron;

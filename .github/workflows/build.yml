@@ -18,31 +18,71 @@ jobs:
           node-version: '22'
           cache: npm
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            crates/pulse-core -> target
+
       - name: Dépendances
         run: npm ci
 
-      - name: Clé SteamGridDB par défaut (secret du dépôt, si présent)
-        shell: pwsh
+      - name: Tests (lecture des boutiques, fusion des jeux, textes)
+        run: cargo test --manifest-path crates/pulse-core/Cargo.toml
+
+      - name: Construire Pulse (Rust + interface)
         env:
-          SGDB: ${{ secrets.STEAMGRIDDB_KEY }}
-        run: |
-          if ($env:SGDB) { @{ steamGridDbKey = $env:SGDB } | ConvertTo-Json | Set-Content electron/defaults.json -Encoding utf8; "clé ajoutée" } else { "pas de clé (secret STEAMGRIDDB_KEY absent)" }
-
-      - name: Tests (lecture des boutiques, fusion des jeux)
-        run: npm test
-
-      - name: Interface
-        run: npx vite build
+          PULSE_SGDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+        run: npx tauri build
 
       - name: Captures d'écran (boutiques de démo, vraies images)
-        timeout-minutes: 6
+        timeout-minutes: 8
         shell: pwsh
         run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { "résolution inchangée : $_" }
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class W {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+          }
+          "@
+          [W]::SetProcessDPIAware() | Out-Null
           Remove-Item demo/data -Recurse -Force -ErrorAction SilentlyContinue
-          $p = Start-Process -FilePath "node_modules/electron/dist/electron.exe" -ArgumentList '.', '--demo', "$PWD/demo", '--captures', "$PWD/captures" -PassThru
-          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "L'appli n'a pas fini les captures" }
+          New-Item -ItemType Directory -Force captures | Out-Null
+          $exe = "src-tauri/target/release/pulse.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--demo', "$PWD/demo", '--captures', "$PWD/captures" -PassThru
+          $last = ''
+          $deadline = (Get-Date).AddMinutes(6)
+          while (-not (Test-Path captures/done.txt) -and (Get-Date) -lt $deadline -and -not $p.HasExited) {
+            if (Test-Path captures/step.txt) {
+              $s = (Get-Content captures/step.txt -Raw).Trim()
+              if ($s -and $s -ne $last) {
+                $p.Refresh(); $h = $p.MainWindowHandle
+                [W]::SetForegroundWindow($h) | Out-Null
+                Start-Sleep -Milliseconds 300
+                $r = New-Object W+RECT
+                [W]::GetWindowRect($h, [ref]$r) | Out-Null
+                $w = [Math]::Max(1, $r.R - $r.L); $hh = [Math]::Max(1, $r.B - $r.T)
+                $bmp = New-Object System.Drawing.Bitmap $w, $hh
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+                $bmp.Save("$PWD/captures/$s.png", [System.Drawing.Imaging.ImageFormat]::Png)
+                $g.Dispose(); $bmp.Dispose()
+                "photo : $s ($w x $hh)"
+                $last = $s
+              }
+            }
+            Start-Sleep -Milliseconds 200
+          }
+          if (-not $p.HasExited) { Start-Sleep -Seconds 3; if (-not $p.HasExited) { $p.Kill() } }
           Get-ChildItem captures
-          Get-Content captures/images.txt
+          if (Test-Path captures/images.txt) { Get-Content captures/images.txt }
           if (Test-Path demo/data/erreurs.log) { Get-Content demo/data/erreurs.log }
 
       - uses: actions/upload-artifact@v4
@@ -57,7 +97,7 @@ jobs:
         run: |
           $sha = git rev-parse --short HEAD
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item captures/* out/
+          Copy-Item captures/*.png, captures/*.txt out/ -ErrorAction SilentlyContinue
           Set-Location out
           git init -q -b captures
           git config user.name "github-actions"
@@ -66,22 +106,22 @@ jobs:
           git commit -q -m "Captures du commit $sha"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" captures
 
-      - name: Construire Pulse (installateur + portable)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --win nsis portable --publish never
-
       - name: Publier les .exe (Release « dernier »)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $sha = git rev-parse --short HEAD
-          $files = Get-ChildItem release -Filter *.exe | ForEach-Object { $_.FullName }
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force out-exe | Out-Null
+          Copy-Item src-tauri/target/release/pulse.exe "out-exe/Pulse-portable-$v.exe"
+          Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *.exe | ForEach-Object { Copy-Item $_.FullName "out-exe/Pulse-Setup-$v.exe" }
+          Get-ChildItem out-exe | ForEach-Object { "$($_.Name) : $([math]::Round($_.Length / 1MB, 1)) Mo" }
+          $files = Get-ChildItem out-exe | ForEach-Object { $_.FullName }
           gh release delete dernier --yes --cleanup-tag 2>$null
           gh release create dernier @files --prerelease --target $env:GITHUB_SHA `
-            --title "Pulse ($sha)" `
-            --notes "Construit automatiquement ($sha). Windows 10/11 64 bits. « Pulse Setup » s'installe, « Pulse-portable » se lance sans installation. Les fichiers ne sont pas signés : Windows SmartScreen peut afficher « Informations complémentaires » puis « Exécuter quand même »."
+            --title "Pulse $v ($sha)" `
+            --notes "Construit automatiquement ($sha), version Rust (Tauri). Windows 10/11 64 bits. « Pulse-Setup » s'installe, « Pulse-portable » se lance sans installation. Les fichiers ne sont pas signés : Windows SmartScreen peut afficher « Informations complémentaires » puis « Exécuter quand même »."
 
   manette:
     runs-on: windows-latest

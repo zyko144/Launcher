@@ -6,6 +6,7 @@ import { accentFor } from './accent.js';
 import { Backdrop } from './ui/Backdrop.jsx';
 import { TopBar, Rail } from './ui/Chrome.jsx';
 import { Palette } from './ui/Palette.jsx';
+import { InstallDialog } from './ui/InstallDialog.jsx';
 import { Feed } from './pages/Feed.jsx';
 import { Game } from './pages/Game.jsx';
 import { Settings } from './pages/Settings.jsx';
@@ -36,6 +37,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [demoShot, setDemoShot] = useState(null);
   const [progress, setProgress] = useState({});
+  const [installFor, setInstallFor] = useState(null);
   const [scrollReq, setScrollReq] = useState(null);
   const [section, setSection] = useState('home');
   const dim = useMotionValue(0);
@@ -57,7 +59,14 @@ export default function App() {
       api.onLibrary((r) => setLib((l) => ({ ...l, ...r }))),
       api.onGameState((key, st) => setStates((s) => ({ ...s, [key]: st }))),
       api.onSession(() => { setTimeout(() => syncRef.current && syncRef.current(), 800); }),
-      api.onProgress((key, pr) => setProgress((s) => ({ ...s, [key]: pr }))),
+      api.onProgress((key, pr) => setProgress((s) => {
+        // Vitesse calculée sur les octets reçus entre deux mises à jour.
+        const prev = s[key];
+        const now = Date.now();
+        let speed = prev && prev.speed ? prev.speed : 0;
+        if (pr && prev && pr.bytes > prev.bytes && now > prev.t) speed = speed * 0.6 + ((pr.bytes - prev.bytes) / ((now - prev.t) / 1000)) * 0.4;
+        return { ...s, [key]: pr ? { ...pr, t: now, speed } : null };
+      })),
     ];
     return () => offs.forEach((o) => o && o());
   }, []);
@@ -129,10 +138,11 @@ export default function App() {
     try { await api.launch(g.key); flash(`${g.title} se lance…`); }
     catch (e) { setStates((s) => ({ ...s, [g.key]: 'idle' })); flash(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
   };
-  const install = async (g) => {
-    try { await api.install(g.key); flash(`Installation de ${g.title} demandée à ${g.platform === 'steam' ? 'Steam' : 'son launcher'}`); }
+  const startInstall = async (g, library) => {
+    try { await api.install(g.key, library); flash(g.platform === 'steam' ? `Téléchargement de ${g.title} lancé` : `Installation de ${g.title} demandée à son launcher`); }
     catch (e) { flash(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
   };
+  const install = (g) => { if (g.platform === 'steam') setInstallFor(g); else startInstall(g); };
   const favorite = async (g) => { await api.setFavorite(g.key, !g.favorite); if (session) setTimeout(() => syncRef.current(), 400); };
   const openGame = (g) => { lastGame.current = g; setGameKey(g.key); setPage('game'); };
   const go = (p) => {
@@ -175,7 +185,7 @@ export default function App() {
     setTimeout(() => api.demoReady(name), name === 'game-details' ? 4200 : 900);
   }), []);
 
-  const needLogin = !isDemo && session === null && !guest;
+  const needLogin = !isDemo && !lib.demo && session === null && !guest;
   const loginOpen = (needLogin || showLogin) && loaded;
 
   return (
@@ -200,6 +210,9 @@ export default function App() {
 
       <AnimatePresence>
         {palette != null && <Palette games={games} initial={palette} onClose={() => setPalette(null)} onOpenGame={openGame} onPlay={play} go={go} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {installFor && <InstallDialog key="install" game={installFor} onClose={() => setInstallFor(null)} onStart={startInstall} />}
       </AnimatePresence>
       <AnimatePresence>
         {loginOpen && <Login games={games} onGuest={asGuest} onClose={needLogin ? null : () => setShowLogin(false)} key="login" />}

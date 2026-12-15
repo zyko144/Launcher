@@ -1,0 +1,201 @@
+//! Réunit les jeux de toutes les boutiques. Démarrage instantané : la dernière liste est gardée sur le disque
+//! et affichée tout de suite, puis chaque boutique est relue en parallèle et ajoutée dès qu'elle répond.
+use crate::artwork::Artwork;
+use crate::model::{Game, GameView, Launch};
+use crate::store::LocalStore;
+use crate::stores::{epic, gog, steam, uninstall};
+use crate::text::norm_title;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub const PLATFORM_ORDER: [&str; 8] = ["steam", "epic", "gog", "ea", "ubisoft", "rockstar", "battlenet", "riot"];
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Cache { by_store: BTreeMap<String, Vec<Game>>, steam_path: Option<PathBuf> }
+
+pub struct Library {
+    pub store: Arc<Mutex<LocalStore>>,
+    pub artwork: Arc<Artwork>,
+    pub demo_dir: Option<PathBuf>,
+    cache_file: PathBuf,
+    by_store: Mutex<BTreeMap<String, Vec<Game>>>,
+    pub games: Mutex<Vec<Game>>,
+    pub steam_path: Mutex<Option<PathBuf>>,
+    scanning: tokio::sync::Mutex<()>,
+    titles_running: Mutex<bool>,
+    pub on_update: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryView { pub games: Vec<GameView>, pub platforms: Platforms, pub demo: bool }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Platforms { pub detected: BTreeMap<String, usize> }
+
+impl Library {
+    pub fn new(store: Arc<Mutex<LocalStore>>, artwork: Arc<Artwork>, demo_dir: Option<PathBuf>, cache_file: PathBuf) -> Arc<Self> {
+        let lib = Arc::new(Library { store, artwork, demo_dir, cache_file, by_store: Mutex::new(BTreeMap::new()), games: Mutex::new(vec![]), steam_path: Mutex::new(None), scanning: tokio::sync::Mutex::new(()), titles_running: Mutex::new(false), on_update: Mutex::new(None) });
+        if let Some(c) = fs::read_to_string(&lib.cache_file).ok().and_then(|t| serde_json::from_str::<Cache>(&t).ok()) {
+            *lib.by_store.lock().unwrap() = c.by_store;
+            *lib.steam_path.lock().unwrap() = c.steam_path.clone();
+            *lib.artwork.steam_path.lock().unwrap() = c.steam_path;
+            lib.rebuild();
+        }
+        lib
+    }
+
+    fn notify(&self) { if let Some(cb) = self.on_update.lock().unwrap().clone() { cb(); } }
+
+    fn save_cache(&self) {
+        let c = Cache { by_store: self.by_store.lock().unwrap().clone(), steam_path: self.steam_path.lock().unwrap().clone() };
+        let tmp = self.cache_file.with_extension("json.tmp");
+        if let Some(d) = self.cache_file.parent() { let _ = fs::create_dir_all(d); }
+        if fs::write(&tmp, serde_json::to_vec(&c).unwrap_or_default()).is_ok() { let _ = fs::rename(&tmp, &self.cache_file); }
+    }
+
+    pub fn rebuild(&self) {
+        let by = self.by_store.lock().unwrap().clone();
+        let owned = self.store.lock().unwrap().data.steam.as_ref().map(|s| s.owned.clone()).unwrap_or_default();
+        let mut steam_games: BTreeMap<String, Game> = by.get("steam").cloned().unwrap_or_default().into_iter().map(|g| (g.store_id.clone(), g)).collect();
+        // Jeux possédés du compte Steam : ajoutés (installables) même s'ils n'ont jamais été lancés ici.
+        for o in owned {
+            if let Some(g) = steam_games.get_mut(&o.id) {
+                if g.title.is_none() { g.title = Some(o.name.clone()); g.needs_title = false; }
+                g.playtime_store_minutes = g.playtime_store_minutes.max(o.minutes);
+                continue;
+            }
+            steam_games.insert(o.id.clone(), Game {
+                key: format!("steam:{}", o.id), platform: "steam".into(), store_id: o.id.clone(), title: Some(o.name.clone()), installed: false,
+                playtime_store_minutes: o.minutes,
+                launch: Some(Launch::new("steam", format!("steam://rungameid/{}", o.id))), install: Some(Launch::new("steam", format!("steam://install/{}", o.id))),
+                ..Default::default()
+            });
+        }
+        let mut all: Vec<Game> = steam_games.into_values().collect();
+        for k in ["epic", "gog", "other"] { all.extend(by.get(k).cloned().unwrap_or_default()); }
+        for g in all.iter_mut() {
+            if g.needs_title {
+                if let Some(t) = self.artwork.cached_title(&g.store_id) {
+                    g.needs_title = false;
+                    match (t.name, t.kind.as_deref()) { (Some(n), Some("game")) | (Some(n), None) => g.title = Some(n), _ => g.hidden_non_game = true }
+                }
+            }
+        }
+        *self.games.lock().unwrap() = all;
+    }
+
+    pub async fn scan(self: &Arc<Self>) {
+        let Ok(_guard) = self.scanning.try_lock() else {
+            // Une lecture est déjà en cours : on attend sa fin.
+            let _g = self.scanning.lock().await;
+            return;
+        };
+        let demo = self.demo_dir.clone();
+        let mut tasks = vec![];
+        for k in ["steam", "epic", "gog", "other"] {
+            let me = self.clone();
+            let demo = demo.clone();
+            tasks.push(tokio::task::spawn_blocking(move || {
+                let (games, sp): (Vec<Game>, Option<Option<PathBuf>>) = match (k, &demo) {
+                    ("steam", d) => { let r = steam::scan(d.as_ref().map(|d| d.join("Steam")).as_deref()); (r.games, Some(r.steam_path)) }
+                    ("epic", d) => (epic::scan(d.as_ref().map(|d| d.join("Epic")).as_deref()), None),
+                    ("gog", None) => (gog::scan(), None),
+                    ("other", None) => (uninstall::scan(), None),
+                    ("other", Some(d)) => (demo_others(d), None),
+                    _ => (vec![], None),
+                };
+                me.by_store.lock().unwrap().insert(k.to_string(), games);
+                if let Some(sp) = sp { *me.steam_path.lock().unwrap() = sp.clone(); *me.artwork.steam_path.lock().unwrap() = sp; }
+                me.rebuild();
+                me.notify();
+            }));
+        }
+        for t in tasks { let _ = t.await; }
+        self.save_cache();
+        let me = self.clone();
+        tokio::spawn(async move { me.resolve_titles().await });
+    }
+
+    /// Jeux Steam désinstallés sans nom connu : demandés au magasin Steam, petit à petit.
+    pub async fn resolve_titles(self: &Arc<Self>) {
+        { let mut r = self.titles_running.lock().unwrap(); if *r { return; } *r = true; }
+        let ids: Vec<String> = self.games.lock().unwrap().iter().filter(|g| g.needs_title).map(|g| g.store_id.clone()).collect();
+        for id in ids {
+            match self.artwork.steam_title(&id).await {
+                None => tokio::time::sleep(std::time::Duration::from_secs(30)).await,
+                Some(_) => { self.rebuild(); self.notify(); tokio::time::sleep(std::time::Duration::from_millis(400)).await; }
+            }
+        }
+        self.save_cache();
+        *self.titles_running.lock().unwrap() = false;
+    }
+
+    pub fn find(&self, key: &str) -> Option<Game> { self.games.lock().unwrap().iter().find(|g| g.key == key).cloned() }
+
+    /// Un même jeu sur deux boutiques : une seule carte (la copie installée d'abord).
+    fn merged(&self) -> Vec<(Game, Vec<Game>)> {
+        let games = self.games.lock().unwrap().clone();
+        let mut by: HashMap<String, Vec<Game>> = HashMap::new();
+        let mut order: Vec<String> = vec![];
+        for g in games {
+            let Some(t) = &g.title else { continue };
+            if g.hidden_non_game { continue; }
+            let n = { let n = norm_title(t); if n.is_empty() { g.key.clone() } else { n } };
+            if !by.contains_key(&n) { order.push(n.clone()); }
+            by.entry(n).or_default().push(g);
+        }
+        let rank = |g: &Game| (if g.installed { 0 } else { 10 }) + PLATFORM_ORDER.iter().position(|p| *p == g.platform).unwrap_or(0);
+        order.into_iter().filter_map(|n| {
+            let mut list = by.remove(&n)?;
+            list.sort_by_key(|g| rank(g));
+            let main = list.remove(0);
+            Some((main, list))
+        }).collect()
+    }
+
+    pub fn view(&self) -> LibraryView {
+        let s = self.store.lock().unwrap().data.clone();
+        let mut detected: BTreeMap<String, usize> = BTreeMap::new();
+        let mut out: Vec<GameView> = self.merged().into_iter().map(|(g, twins)| {
+            *detected.entry(g.platform.clone()).or_insert(0) += 1;
+            let art = self.artwork.known(&g.key);
+            if !art.checked || art.cover.is_none() || art.hero.is_none() { self.artwork.request(&g, false); }
+            let mut keys = vec![g.key.clone()];
+            keys.extend(twins.iter().map(|t| t.key.clone()));
+            let all: Vec<&Game> = std::iter::once(&g).chain(twins.iter()).collect();
+            let playtime = keys.iter().map(|k| *s.playtime.get(k).unwrap_or(&0)).chain(all.iter().map(|x| x.playtime_store_minutes)).max().unwrap_or(0);
+            let last_played = keys.iter().filter_map(|k| s.last_played.get(k).cloned()).chain(all.iter().filter_map(|x| x.last_played_store.clone())).max();
+            let mut also: Vec<String> = twins.iter().map(|t| t.platform.clone()).filter(|p| *p != g.platform).collect();
+            also.dedup();
+            GameView {
+                key: g.key.clone(), title: g.title.clone().unwrap_or_default(), platform: g.platform.clone(), also_on: also,
+                installed: g.installed, installing: g.installing, can_install: g.install.is_some(), can_launch: g.launch.is_some(),
+                size_bytes: g.size_bytes, install_dir: g.install_dir.clone(), playtime, last_played,
+                favorite: keys.iter().any(|k| s.favorites.contains_key(k)), art,
+            }
+        }).collect();
+        out.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
+        LibraryView { games: out, platforms: Platforms { detected }, demo: self.demo_dir.is_some() }
+    }
+
+    pub fn missing_art(self: &Arc<Self>) {
+        let games = self.games.lock().unwrap().clone();
+        for g in games.iter().filter(|g| g.title.is_some() && !g.hidden_non_game) {
+            let k = self.artwork.known(&g.key);
+            if k.cover.is_none() || k.hero.is_none() || k.logo.is_none() { self.artwork.request(g, true); }
+        }
+    }
+}
+
+fn demo_others(d: &Path) -> Vec<Game> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct D { key: String, platform: String, store_id: String, title: String, installed: bool }
+    let list: Vec<D> = fs::read_to_string(d.join("others.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    list.into_iter().map(|x| Game { key: x.key, platform: x.platform, store_id: x.store_id, title: Some(x.title), installed: x.installed, launch: Some(Launch::new("uri", "about:blank")), ..Default::default() }).collect()
+}
