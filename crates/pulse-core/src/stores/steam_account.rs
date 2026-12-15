@@ -7,7 +7,7 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LocalAccount { pub steam_id: String, pub persona: String, #[serde(skip)] pub recent: bool, #[serde(skip)] pub ts: i64 }
+pub struct LocalAccount { pub steam_id: String, pub persona: String, #[serde(skip)] pub recent: bool, #[serde(skip)] pub ts: i64, #[serde(skip)] pub account_name: String, #[serde(skip)] pub remember: bool }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Owned { pub id: String, pub name: String, pub minutes: u64 }
@@ -22,9 +22,63 @@ pub fn local_accounts(steam: Option<&Path>) -> Vec<LocalAccount> {
         persona: u.str("PersonaName").or(u.str("AccountName")).unwrap_or(id).to_string(),
         recent: u.str("MostRecent") == Some("1"),
         ts: u.str("Timestamp").and_then(|s| s.parse().ok()).unwrap_or(0),
+        account_name: u.str("AccountName").unwrap_or("").to_string(),
+        remember: u.str("RememberPassword") == Some("1"),
     }).collect();
     out.sort_by(|a, b| b.recent.cmp(&a.recent).then(b.ts.cmp(&a.ts)));
     out
+}
+
+/// Compte connecté dans Steam en ce moment (None si Steam est fermé ou déconnecté).
+pub fn active_steam_id() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let k = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam\\ActiveProcess").ok()?;
+        let id: u32 = k.get_value("ActiveUser").ok()?;
+        if id == 0 { return None; }
+        return Some((id as u64 + 76561197960265728).to_string());
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
+/// Compte qui sera utilisé au prochain démarrage de Steam.
+pub fn current_steam_id(steam: Option<&Path>) -> Option<String> {
+    active_steam_id().or_else(|| local_accounts(steam).into_iter().next().map(|a| a.steam_id))
+}
+
+/// Réécrit loginusers.vdf pour que ce compte soit celui qui se connecte (MostRecent / AllowAutoLogin).
+pub fn set_most_recent(text: &str, steam_id: &str) -> String {
+    let mut cur = String::new();
+    text.lines().map(|line| {
+        let tr = line.trim();
+        if tr.len() == 19 && tr.starts_with('"') && tr.ends_with('"') && tr[1..18].chars().all(|c| c.is_ascii_digit()) { cur = tr[1..18].to_string(); }
+        let me = cur == steam_id;
+        for key in ["\"MostRecent\"", "\"mostrecent\""] {
+            if tr.starts_with(key) { let indent = &line[..line.len() - line.trim_start().len()]; return format!("{indent}{key}\t\t\"{}\"", if me { 1 } else { 0 }); }
+        }
+        if me && tr.starts_with("\"AllowAutoLogin\"") { let indent = &line[..line.len() - line.trim_start().len()]; return format!("{indent}\"AllowAutoLogin\"\t\t\"1\""); }
+        line.to_string()
+    }).collect::<Vec<_>>().join("\n")
+}
+
+/// Change le compte connecté dans Steam (comptes dont Steam a retenu le mot de passe), comme un sélecteur de comptes.
+/// Steam doit être redémarré ensuite. Renvoie false si ce compte ne peut pas se connecter tout seul.
+pub fn switch_account(steam: &Path, steam_id: &str) -> bool {
+    let Some(acc) = local_accounts(Some(steam)).into_iter().find(|a| a.steam_id == steam_id) else { return false };
+    if !acc.remember || acc.account_name.is_empty() { return false; }
+    let file = steam.join("config").join("loginusers.vdf");
+    let Ok(text) = fs::read_to_string(&file) else { return false };
+    if fs::write(&file, set_most_recent(&text, steam_id)).is_err() { return false; }
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let Ok((k, _)) = winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey("Software\\Valve\\Steam") else { return false };
+        let _ = k.set_value("AutoLoginUser", &acc.account_name);
+        let _ = k.set_value("RememberPassword", &1u32);
+    }
+    true
 }
 
 fn field(block: &str, tag: &str) -> Option<String> {
@@ -59,7 +113,23 @@ pub fn parse_games_page(html: &str) -> Option<Vec<Owned>> {
 
 /// Tous les jeux d'un compte : clé API (si réglée), sinon page publique du profil, sinon ancien format XML.
 /// Renvoie (jeux, source) ou une erreur courte : « private », « network ».
-pub async fn fetch_owned(client: &reqwest::Client, steam_id: &str, api_key: &str) -> Result<(Vec<Owned>, &'static str), String> {
+/// Liste des jeux d'un compte : essaie chaque clé API (une clé voit tout son propre compte, même privé)
+/// puis le profil public, et garde la liste la plus complète.
+pub async fn fetch_owned(client: &reqwest::Client, steam_id: &str, keys: &[String]) -> Result<(Vec<Owned>, &'static str), String> {
+    let mut best: Option<Vec<Owned>> = None;
+    for k in keys.iter().filter(|k| !k.trim().is_empty()) {
+        if let Ok((g, _)) = fetch_owned_one(client, steam_id, k.trim()).await { if best.as_ref().map(|b| g.len() > b.len()).unwrap_or(true) { best = Some(g); } }
+    }
+    let profile = fetch_owned_one(client, steam_id, "").await;
+    match (best, profile) {
+        (Some(a), Ok((p, _))) if p.len() > a.len() => Ok((p, "profil")),
+        (Some(a), _) if !a.is_empty() => Ok((a, "api")),
+        (_, Ok(p)) => Ok(p),
+        (_, Err(e)) => Err(e),
+    }
+}
+
+async fn fetch_owned_one(client: &reqwest::Client, steam_id: &str, api_key: &str) -> Result<(Vec<Owned>, &'static str), String> {
     if !api_key.is_empty() {
         let url = format!("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key={}&steamid={steam_id}&include_appinfo=1&include_played_free_games=1&skip_unvetted_apps=0&format=json", urlencoding::encode(api_key));
         if let Ok(r) = client.get(url).send().await {
@@ -70,6 +140,7 @@ pub async fn fetch_owned(client: &reqwest::Client, steam_id: &str, api_key: &str
                 }
             }
         }
+        return Err("private".into());
     }
     let mut network_ok = false;
     if let Ok(r) = client.get(format!("https://steamcommunity.com/profiles/{steam_id}/games/?tab=all&l=english")).header("Cookie", "birthtime=568022401; mature_content=1; Steam_Language=english").send().await {
@@ -119,6 +190,16 @@ pub async fn verify_openid(client: &reqwest::Client, returned: &str) -> Option<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn changer_de_compte() {
+        let v = "\"users\"\n{\n\t\"76561199102382278\"\n\t{\n\t\t\"AccountName\"\t\t\"a\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n\t\"76561198744890774\"\n\t{\n\t\t\"AccountName\"\t\t\"b\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t\t\"AllowAutoLogin\"\t\t\"0\"\n\t}\n}";
+        let out = set_most_recent(v, "76561198744890774");
+        let root = vdf::parse(&out);
+        let u = root.get("users").unwrap();
+        assert_eq!(u.get("76561198744890774").unwrap().str("MostRecent"), Some("1"));
+        assert_eq!(u.get("76561198744890774").unwrap().str("AllowAutoLogin"), Some("1"));
+        assert_eq!(u.get("76561199102382278").unwrap().str("MostRecent"), Some("0"));
+    }
     #[test]
     fn jeux_possedes() {
         let xml = "<gamesList><games><game><appID>570</appID><name><![CDATA[Dota 2]]></name><hoursOnRecord>1,204.5</hoursOnRecord></game></games></gamesList>";

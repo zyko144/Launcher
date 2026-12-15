@@ -18,7 +18,10 @@ export function StoreGame({ item, games, back, dim, onOpenGame, onInstall }) {
   useMotionValueEvent(prog, 'change', (v) => dim && dim.set(0.35 + v * 0.55));
   useEffect(() => { if (dim) dim.set(0.35); api.storeDetails(item.appId).then(setD).catch(() => setD({ found: false })); }, [item.appId]);
   const mine = games.find((g) => g.platform === 'steam' && g.key === `steam:${item.appId}`);
-  const bg = d && d.screenshots && d.screenshots[0];
+  const bg = (d && d.screenshots && d.screenshots[0]) || item.image;
+  const price = (d && d.price) || item.price;
+  const coming = d ? !!d.comingSoon : !!item.release;
+  const free = !coming && /gratuit|free/i.test(price || '');
   return (
     <>
       {bg && <div className="sg-bg" style={{ backgroundImage: `url("${bg}")` }} />}
@@ -26,7 +29,7 @@ export function StoreGame({ item, games, back, dim, onOpenGame, onInstall }) {
         <button className="btn-ghost glass back" onClick={back}><Icon name="back" size={16} />Retour</button>
         <motion.section className="g-hero" style={{ opacity: op, y }}>
           <div className="g-hero-in">
-            <div className="eyebrow">Magasin Steam{d && d.comingSoon ? ' · bientôt disponible' : ''}</div>
+            <div className="eyebrow">Magasin Steam{coming ? ' · bientôt disponible' : free ? ' · gratuit' : ''}</div>
             {(d && d.header) || item.image ? <img className="sg-header" src={(d && d.header) || item.image} alt={item.name} /> : <h1 className="hero-title long">{item.name}</h1>}
             <div className="hero-meta">
               {d && d.reviews && <span className="chip"><Stars pct={d.reviews.pct} size={13} /><b>{(d.reviews.pct / 20).toFixed(1).replace('.', ',')}</b>{d.reviews.total.toLocaleString('fr-FR')} avis</span>}
@@ -37,7 +40,9 @@ export function StoreGame({ item, games, back, dim, onOpenGame, onInstall }) {
               {mine ? (mine.installed
                 ? <button className="btn-play" onClick={() => onOpenGame(mine)}><Icon name="play" size={15} />Voir dans ma bibliothèque</button>
                 : <button className="btn-play" onClick={() => onInstall(mine)}><Icon name="download" size={17} />Installer</button>)
-                : <button className="btn-play buy" onClick={() => api.openExternal(`https://store.steampowered.com/app/${item.appId}`)}><Icon name="cart" size={17} />{d && d.comingSoon ? 'Voir sur Steam' : `Acheter${(d && d.price) || item.price ? ` · ${(d && d.price) || item.price}` : ''}`}</button>}
+                : free
+                  ? <button className="btn-play" onClick={() => api.steamOpen(`steam://install/${item.appId}`)}><Icon name="download" size={17} />Obtenir gratuitement</button>
+                  : <button className="btn-play buy" onClick={() => api.openExternal(`https://store.steampowered.com/app/${item.appId}`)}><Icon name="cart" size={17} />{coming ? 'Voir sur Steam' : `Acheter${price ? ` · ${price}` : ''}`}</button>}
             </div>
           </div>
           <button className="scroll-hint" onClick={() => ref.current.scrollTo({ top: vh * 0.92, behavior: 'smooth' })}><Icon name="down" size={15} />Description et avis</button>

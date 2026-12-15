@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-pub const DOWNLOAD: &str = "https://github.com/derrod/legendary/releases/latest/download/legendary.exe";
+pub const DOWNLOADS: [&str; 2] = ["https://github.com/derrod/legendary/releases/latest/download/legendary_windows_x64.exe", "https://github.com/derrod/legendary/releases/latest/download/legendary.exe"];
 /// Page de connexion Epic ; après connexion, Epic affiche un JSON avec « authorizationCode ».
 pub const LOGIN_URL: &str = "https://legendary.gl/epiclogin";
 
@@ -25,12 +25,24 @@ impl Legendary {
     /// Télécharge legendary.exe s'il manque.
     pub async fn ensure(&self, client: &reqwest::Client) -> Result<(), String> {
         if self.available() { return Ok(()); }
-        let bytes = client.get(DOWNLOAD).send().await.map_err(|_| "network".to_string())?.bytes().await.map_err(|_| "network".to_string())?;
-        if bytes.len() < 1_000_000 { return Err("network".into()); }
+        // Fichier d'environ 40 Mo : pas de limite de temps courte.
+        let mut last = String::from("network");
+        let mut bytes = None;
+        for url in DOWNLOADS {
+            match client.get(url).timeout(std::time::Duration::from_secs(900)).send().await {
+                Ok(r) if r.status().is_success() => match r.bytes().await { Ok(b) => { bytes = Some(b); break; } Err(e) => last = format!("network {e}") },
+                Ok(r) => last = format!("network http {}", r.status()),
+                Err(e) => last = format!("network {e}"),
+            }
+        }
+        let Some(bytes) = bytes else { return Err(last) };
+        if bytes.len() < 1_000_000 { return Err("network petit".into()); }
         if let Some(d) = self.exe.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         let tmp = self.exe.with_extension("tmp");
         std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.exe).map_err(|e| e.to_string())
+        std::fs::rename(&tmp, &self.exe).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(format!("{}:Zone.Identifier", self.exe.display()));
+        Ok(())
     }
 
     pub fn command(&self, args: &[&str]) -> tokio::process::Command {
@@ -59,6 +71,19 @@ impl Legendary {
         let out = self.command(&["auth", "--code", code]).output().await.map_err(|e| e.to_string())?;
         let _ = out;
         self.account().await.ok_or_else(|| "login".to_string())
+    }
+
+    /// Reprend la connexion du launcher Epic de ce PC (s'il est connecté).
+    pub async fn import_epic_login(&self) -> Option<String> {
+        if let Some(a) = self.account().await { return Some(a); }
+        let _ = self.command(&["-y", "auth", "--import"]).output().await;
+        self.account().await
+    }
+
+    /// Le launcher Epic de ce PC a-t-il une session enregistrée ?
+    pub fn epic_launcher_logged() -> bool {
+        std::env::var_os("LOCALAPPDATA").map(|l| std::path::PathBuf::from(l).join("EpicGamesLauncher").join("Saved").join("Config").join("Windows").join("GameUserSettings.ini"))
+            .and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.contains("[RememberMe]") && t.contains("Data=")).unwrap_or(false)
     }
 
     pub async fn logout(&self) { let _ = self.command(&["auth", "--delete"]).output().await; }

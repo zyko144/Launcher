@@ -7,7 +7,21 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, pub disabled_platforms: Vec<String> }
+pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, pub disabled_platforms: Vec<String>, /// Clés API Steam en plus (une par compte, pour lire les comptes privés).
+    pub steam_api_keys: Vec<String> }
+
+impl Settings {
+    pub fn all_keys(&self) -> Vec<String> {
+        let mut k: Vec<String> = std::iter::once(self.steam_api_key.clone()).chain(self.steam_api_keys.iter().cloned()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        k.dedup();
+        k
+    }
+    pub fn add_key(&mut self, key: &str) {
+        let key = key.trim().to_string();
+        if key.is_empty() || self.all_keys().contains(&key) { return; }
+        if self.steam_api_key.trim().is_empty() { self.steam_api_key = key; } else { self.steam_api_keys.push(key); }
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -17,8 +31,15 @@ pub struct SteamLink { pub steam_id: String, pub persona: String, pub owned: Vec
 #[serde(rename_all = "camelCase", default)]
 pub struct StoreData {
     pub favorites: BTreeMap<String, bool>,
+    /// Ancien champ (mélangeait les heures de plusieurs comptes) : plus utilisé.
+    #[serde(skip_serializing)]
     pub playtime: BTreeMap<String, u64>,
+    /// Minutes de jeu comptées par Pulse lui-même (jeux sans heures officielles).
+    pub pulse_minutes: BTreeMap<String, u64>,
     pub last_played: BTreeMap<String, String>,
+    /// Compte Steam principal : ses heures sont celles affichées.
+    pub steam_primary: Option<String>,
+    pub version: u32,
     pub settings: Settings,
     /// Ancien format (un seul compte) : repris dans steam_accounts au chargement.
     pub steam: Option<SteamLink>,
@@ -33,18 +54,30 @@ pub struct StoreData {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct CloudRow { pub game_key: String, #[serde(default)] pub playtime_minutes: u64, pub last_played: Option<String>, #[serde(default)] pub favorite: bool }
+pub struct CloudRow { pub game_key: String, #[serde(default)] pub playtime_minutes: u64, #[serde(default)] pub pulse_minutes: u64, pub last_played: Option<String>, #[serde(default)] pub favorite: bool }
 
 pub struct LocalStore { pub file: PathBuf, pub data: StoreData }
 
 impl StoreData {
     pub fn full_scan(&self) -> bool { self.full_scan.unwrap_or(true) }
+    /// Compte principal : celui choisi, sinon le premier relié.
+    pub fn primary(&self) -> Option<&SteamLink> {
+        self.steam_primary.as_ref().and_then(|p| self.steam_accounts.iter().find(|a| &a.steam_id == p))
+            // Sans choix : le compte où il y a le plus d'heures.
+            .or_else(|| self.steam_accounts.iter().max_by_key(|a| (a.owned.iter().map(|o| o.minutes).sum::<u64>(), a.owned.len())))
+    }
 }
 
 impl LocalStore {
     pub fn open(file: PathBuf) -> Self {
         let mut data: StoreData = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         if let Some(old) = data.steam.take() { if data.steam_accounts.iter().all(|a| a.steam_id != old.steam_id) { data.steam_accounts.push(old); } }
+        if data.version < 2 {
+            // Les anciennes versions ont mélangé les heures de tous les comptes du PC : on repart propre.
+            data.playtime.clear();
+            data.last_played.retain(|k, _| !k.starts_with("steam:"));
+            data.version = 2;
+        }
         LocalStore { file, data }
     }
     pub fn save(&self) {
@@ -57,7 +90,7 @@ impl LocalStore {
         self.save();
     }
     pub fn add_session(&mut self, key: &str, minutes: u64) {
-        *self.data.playtime.entry(key.into()).or_insert(0) += minutes;
+        *self.data.pulse_minutes.entry(key.into()).or_insert(0) += minutes;
         self.data.last_played.insert(key.into(), crate::model::now_iso());
         self.save();
     }
@@ -65,13 +98,15 @@ impl LocalStore {
     /// Données du compte Pulse : on garde le plus grand temps de jeu et la date la plus récente.
     pub fn merge(&mut self, rows: &[CloudRow]) {
         for r in rows {
-            let p = self.data.playtime.entry(r.game_key.clone()).or_insert(0);
-            *p = (*p).max(r.playtime_minutes);
+            if r.favorite { self.data.favorites.insert(r.game_key.clone(), true); }
+            // Steam a ses propres heures : le cloud ne sert que pour les jeux suivis par Pulse.
+            if r.game_key.starts_with("steam:") { continue; }
+            let p = self.data.pulse_minutes.entry(r.game_key.clone()).or_insert(0);
+            *p = (*p).max(r.pulse_minutes);
             if let Some(lp) = &r.last_played {
                 let cur = self.data.last_played.get(&r.game_key);
                 if cur.map(|c| lp > c).unwrap_or(true) { self.data.last_played.insert(r.game_key.clone(), lp.clone()); }
             }
-            if r.favorite { self.data.favorites.insert(r.game_key.clone(), true); }
         }
         self.save();
     }

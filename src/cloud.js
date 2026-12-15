@@ -24,16 +24,16 @@ export async function loadProfile(user) {
 }
 
 export async function pullLibrary(userId) {
-  const { data } = await supabase.from('pulse_library').select('game_key,playtime_minutes,last_played,favorite').eq('user_id', userId).limit(5000);
+  const { data } = await supabase.from('pulse_library').select('game_key,playtime_minutes,pulse_minutes,last_played,favorite').eq('user_id', userId).limit(5000);
   return data || [];
 }
 
 export async function pushLibrary(userId, games) {
   const rows = games
-    .filter((g) => g.playtime > 0 || g.favorite || g.lastPlayed)
+    .filter((g) => g.tracked > 0 || g.favorite || g.lastPlayed)
     .map((g) => ({
       user_id: userId, game_key: g.key, title: g.title.slice(0, 300), platform: g.platform,
-      playtime_minutes: Math.round(g.playtime || 0), last_played: g.lastPlayed, favorite: !!g.favorite, updated_at: new Date().toISOString(),
+      playtime_minutes: Math.round(g.tracked || 0), pulse_minutes: Math.round(g.tracked || 0), last_played: g.lastPlayed, favorite: !!g.favorite, updated_at: new Date().toISOString(),
     }));
   for (let i = 0; i < rows.length; i += 400) {
     await supabase.from('pulse_library').upsert(rows.slice(i, i + 400), { onConflict: 'user_id,game_key' });

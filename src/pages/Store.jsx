@@ -6,6 +6,22 @@ import { simpleError } from '../errors.js';
 
 const ease = [0.22, 1, 0.36, 1];
 
+// Rayon qui défile de côté (flèches, glisser, ou Maj + molette).
+function Strip({ children }) {
+  const ref = useRef(null);
+  const [edge, setEdge] = useState({ l: true, r: false });
+  const upd = () => { const el = ref.current; if (el) setEdge({ l: el.scrollLeft < 8, r: el.scrollLeft + el.clientWidth > el.scrollWidth - 8 }); };
+  useEffect(() => { upd(); }, [children]);
+  const go = (dir) => { const el = ref.current; if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' }); };
+  return (
+    <div className="s-strip-wrap">
+      {!edge.l && <button className="s-arrow l glass" onClick={() => go(-1)} aria-label="Précédents"><Icon name="back" size={18} /></button>}
+      <div className="s-strip" ref={ref} onScroll={upd}>{children}</div>
+      {!edge.r && <button className="s-arrow r glass" onClick={() => go(1)} aria-label="Suivants"><Icon name="back" size={18} /></button>}
+    </div>
+  );
+}
+
 // Magasin : tout le catalogue Steam (meilleures ventes, nouveautés, promos, à venir) + recherche.
 export function Store({ games, openStoreGame }) {
   const [rows, setRows] = useState(null);
@@ -28,7 +44,7 @@ export function Store({ games, openStoreGame }) {
         <div className="s-img">{it.image ? <img src={it.image} alt="" loading="lazy" /> : <div className="s-noimg">{it.name}</div>}</div>
         <div className="s-info">
           <b>{it.name}</b>
-          <span>{mine ? (mine.installed ? 'Installé' : 'Dans ta bibliothèque') : it.price || 'Bientôt'}{it.discount ? <em>-{it.discount} %</em> : null}</span>
+          <span>{mine ? (mine.installed ? 'Installé' : 'Dans ta bibliothèque') : it.release ? `Sortie : ${it.release}` : it.price || ''}{it.discount && !mine ? <em>-{it.discount} %</em> : null}</span>
         </div>
       </motion.button>
     );
@@ -48,7 +64,7 @@ export function Store({ games, openStoreGame }) {
       ) : !rows ? <div className="g-skel"><span className="shimmer" /></div> : rows.map((r) => (
         <section key={r.label} className="s-row">
           <h2>{r.label}</h2>
-          <div className="s-strip">{r.items.map(card)}</div>
+          <Strip>{r.items.map(card)}</Strip>
         </section>
       ))}
     </div>

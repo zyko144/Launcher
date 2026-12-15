@@ -160,6 +160,14 @@ impl Artwork {
     }
 
     async fn steam_cdn(&self, app_id: &str, key: &str, have: &mut HashMap<&'static str, bool>) {
+        // Adresses officielles à jour (les nouveaux jeux ont des images dans des dossiers à part).
+        if let Some(a) = crate::steamweb::assets(&self.client, &[app_id.to_string()]).await.remove(app_id) {
+            for (kind, url) in [("cover", a.library.clone()), ("hero", a.hero.clone()), ("logo", a.logo.clone())] {
+                if *have.get(kind).unwrap_or(&false) { continue; }
+                if let Some(u) = url { if self.download(&u, key, kind, None).await { have.insert(kind, true); } }
+            }
+            if !have["hero"] && !have["cover"] { if let Some(u) = a.header.clone() { if self.download(&u, key, "hero", None).await { have.insert("hero", true); } } }
+        }
         let files: [(&'static str, &[&str]); 3] = [("cover", &["library_600x900_2x.jpg", "library_600x900.jpg"]), ("hero", &["library_hero.jpg"]), ("logo", &["logo.png"])];
         let cdns = ["https://shared.akamai.steamstatic.com/store_item_assets/steam/apps", "https://cdn.cloudflare.steamstatic.com/steam/apps"];
         for (kind, names) in files {
@@ -279,6 +287,21 @@ impl Artwork {
         self.titles.lock().unwrap().insert(ck, serde_json::to_value(&info).unwrap());
         self.save_titles();
         Some(info)
+    }
+
+    /// Noms de plusieurs jeux d'un coup (service du magasin Steam, sans limite serrée).
+    pub async fn steam_titles(&self, ids: &[String]) -> usize {
+        let got = crate::steamweb::assets(&self.client, ids).await;
+        let n = got.len();
+        {
+            let mut t = self.titles.lock().unwrap();
+            for (id, a) in got {
+                let kind = match a.kind { Some(0) | None => "game", _ => "other" };
+                t.insert(format!("t:{id}"), serde_json::to_value(TitleInfo { name: a.name, kind: Some(kind.into()) }).unwrap());
+            }
+        }
+        if n > 0 { self.save_titles(); }
+        n
     }
 
     pub fn cached_title(&self, app_id: &str) -> Option<TitleInfo> {

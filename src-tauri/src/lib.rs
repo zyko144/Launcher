@@ -87,6 +87,7 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
             p.legendary.launch(&g.store_id).await.map_err(|_| "Le jeu ne s'est pas lancé.".to_string())?;
             p.runner.track(g.clone());
         } else {
+            if g.platform == "steam" && g.installed { ensure_steam_owner(&p, &g).await?; }
             let sp = p.library.steam_path.lock().unwrap().clone();
             p.runner.launch(&g, sp.as_deref()).await?;
         }
@@ -106,7 +107,8 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
     if g.platform == "steam" {
         let Some(steam_dir) = sp.clone() else { return Err("Steam n'est pas installé.".into()) };
         let lib = library.map(PathBuf::from).unwrap_or_else(|| steam_dir.clone());
-        let owner = p.store.lock().unwrap().data.steam_accounts.first().map(|s| s.steam_id.clone());
+        ensure_steam_owner(&p, &g).await?;
+        let owner = steam_account::current_steam_id(Some(&steam_dir));
         steam::write_install_manifest(&lib, &g.store_id, g.title.as_deref().unwrap_or("Game"), owner.as_deref()).map_err(|_| "Impossible d'installer sur ce disque : choisis-en un autre.".to_string())?;
         let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
         pulse_core::launcher::restart_steam_silent(Some(&steam_dir)).await;
@@ -140,7 +142,7 @@ fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
     tokio::spawn(async move {
         let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
         if let Err(e) = p.legendary.ensure(&p.client).await {
-            let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": if e == "network" { "Erreur de connexion." } else { "Impossible de préparer le téléchargement." } } }));
+            let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": if e.starts_with("network") { "Erreur de connexion." } else { "Impossible de préparer le téléchargement." } } }));
             p.epic_jobs.lock().unwrap().remove(&g.key);
             return;
         }
@@ -277,11 +279,18 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
                     p.library.scan().await;
                     break;
                 }
+                Some((false, 0, 0)) if !paused && start.elapsed() > Duration::from_secs(150) => {
+                    // Steam n'a jamais commencé : jeu absent du compte connecté. On nettoie pour ne pas rester bloqué.
+                    let _ = pulse_core::launcher::cancel_steam_download(&sp, &g.store_id).await;
+                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Steam ne télécharge pas ce jeu : il n'est pas dans la bibliothèque du compte connecté." } }));
+                    p.library.scan().await;
+                    break;
+                }
                 Some((false, done, total)) => {
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).min(100.0) } else { 0.0 };
                     let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": done, "total": total, "paused": paused } }));
                 }
-                None if start.elapsed() > Duration::from_secs(900) => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Le téléchargement n'a pas démarré : vérifie ta connexion." } })); break; }
+                None if start.elapsed() > Duration::from_secs(300) => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Le téléchargement n'a pas démarré : vérifie ta connexion." } })); break; }
                 None => {}
             }
             if start.elapsed() > Duration::from_secs(6 * 3600) { break; }
@@ -371,11 +380,16 @@ fn steam_status_of(p: &Pulse) -> Value {
     let st = p.store.lock().unwrap().data.clone();
     let sp = p.library.steam_path.lock().unwrap().clone();
     let linked: Vec<String> = st.steam_accounts.iter().map(|a| a.steam_id.clone()).collect();
+    let primary = st.primary().map(|a| a.steam_id.clone());
+    let active = steam_account::current_steam_id(sp.as_deref());
+    let mut accs: Vec<&SteamLink> = st.steam_accounts.iter().collect();
+    accs.sort_by_key(|a| Some(&a.steam_id) != primary.as_ref());
     json!({
-        "accounts": st.steam_accounts.iter().map(|s| json!({ "steamId": s.steam_id, "persona": s.persona, "count": s.owned.len(), "error": s.error, "fetchedAt": s.fetched_at, "source": s.source })).collect::<Vec<_>>(),
-        "connected": st.steam_accounts.first().map(|s| json!({ "steamId": s.steam_id, "persona": s.persona, "count": s.owned.len(), "error": s.error })),
+        "accounts": accs.iter().map(|s| json!({ "steamId": s.steam_id, "persona": s.persona, "count": s.owned.len(), "hours": s.owned.iter().map(|o| o.minutes).sum::<u64>() / 60, "error": s.error, "fetchedAt": s.fetched_at, "source": s.source, "primary": Some(&s.steam_id) == primary.as_ref(), "active": Some(&s.steam_id) == active.as_ref(), "partial": s.owned.len() <= 3 })).collect::<Vec<_>>(),
+        "connected": st.primary().map(|s| json!({ "steamId": s.steam_id, "persona": s.persona, "count": s.owned.len(), "error": s.error })),
         "local": steam_account::local_accounts(sp.as_deref()).into_iter().filter(|a| !linked.contains(&a.steam_id)).collect::<Vec<_>>(),
-        "hasApiKey": !st.settings.steam_api_key.is_empty(),
+        "hasApiKey": !st.settings.all_keys().is_empty(),
+        "keys": st.settings.all_keys().len(),
         "steamInstalled": sp.is_some(),
     })
 }
@@ -384,8 +398,8 @@ fn steam_status_of(p: &Pulse) -> Value {
 async fn connect_steam(p: &Pulse, steam_id: String, persona: Option<String>) {
     let sp = p.library.steam_path.lock().unwrap().clone();
     let name = persona.filter(|x| !x.is_empty()).or_else(|| steam_account::local_accounts(sp.as_deref()).into_iter().find(|a| a.steam_id == steam_id).map(|a| a.persona)).unwrap_or_else(|| steam_id.clone());
-    let api_key = p.store.lock().unwrap().data.settings.steam_api_key.clone();
-    let r = steam_account::fetch_owned(&p.client, &steam_id, &api_key).await;
+    let keys = p.store.lock().unwrap().data.settings.all_keys();
+    let r = steam_account::fetch_owned(&p.client, &steam_id, &keys).await;
     {
         let mut s = p.store.lock().unwrap();
         let prev = s.data.steam_accounts.iter().find(|x| x.steam_id == steam_id).cloned();
@@ -409,6 +423,39 @@ async fn steam_connect(p: S<'_>, steam_id: String, persona: Option<String>) -> R
     Ok(steam_status_of(&p))
 }
 
+/// Compte principal : ses heures sont celles affichées partout.
+#[tauri::command]
+async fn steam_set_primary(p: S<'_>, steam_id: String) -> Result<Value, String> {
+    { let mut s = p.store.lock().unwrap(); s.data.steam_primary = Some(steam_id); s.save(); }
+    p.library.scan().await;
+    p.update.notify_one();
+    Ok(steam_status_of(&p))
+}
+
+/// Jeu Steam d'un autre compte : Pulse connecte Steam au bon compte (en arrière-plan) avant d'installer ou de lancer.
+async fn ensure_steam_owner(p: &Pulse, g: &Game) -> Result<(), String> {
+    let sp = p.library.steam_path.lock().unwrap().clone();
+    let Some(sp) = sp else { return Ok(()) };
+    let owners: Vec<(String, String)> = {
+        let s = p.store.lock().unwrap();
+        let mut o: Vec<(String, String)> = s.data.steam_accounts.iter().filter(|a| a.owned.iter().any(|x| x.id == g.store_id)).map(|a| (a.steam_id.clone(), a.persona.clone())).collect();
+        if let Some(own) = &g.owner { if !o.iter().any(|x| &x.0 == own) { let name = s.data.steam_accounts.iter().find(|a| &a.steam_id == own).map(|a| a.persona.clone()).unwrap_or_else(|| own.clone()); o.push((own.clone(), name)); } }
+        o
+    };
+    if owners.is_empty() { return Ok(()); }
+    let active = steam_account::current_steam_id(Some(&sp));
+    if active.as_ref().map(|a| owners.iter().any(|o| &o.0 == a)).unwrap_or(false) { return Ok(()); }
+    for (id, _) in &owners {
+        if steam_account::switch_account(&sp, id) {
+            pulse_core::launcher::restart_steam_silent(Some(&sp)).await;
+            // Steam a besoin de quelques secondes pour se connecter au compte.
+            for _ in 0..40 { tokio::time::sleep(Duration::from_millis(500)).await; if steam_account::active_steam_id().as_ref() == Some(id) { break; } }
+            return Ok(());
+        }
+    }
+    Err(format!("Ce jeu est sur ton compte Steam {}. Connecte-toi une fois à ce compte dans Steam (en cochant « Se souvenir de moi ») et Pulse changera de compte tout seul.", owners[0].1))
+}
+
 #[tauri::command]
 async fn steam_disconnect(p: S<'_>, steam_id: Option<String>) -> Result<Value, String> {
     {
@@ -423,7 +470,7 @@ async fn steam_disconnect(p: S<'_>, steam_id: Option<String>) -> Result<Value, S
 
 #[tauri::command]
 async fn steam_api_key(p: S<'_>, key: String) -> Result<Value, String> {
-    let accounts = { let mut s = p.store.lock().unwrap(); s.data.settings.steam_api_key = key.trim().to_string(); s.save(); s.data.steam_accounts.clone() };
+    let accounts = { let mut s = p.store.lock().unwrap(); s.data.settings.add_key(&key); s.save(); s.data.steam_accounts.clone() };
     for a in accounts { connect_steam(&p, a.steam_id, Some(a.persona)).await; }
     Ok(steam_status_of(&p))
 }
@@ -445,7 +492,7 @@ async fn steam_key_wizard(p: S<'_>) -> Result<Value, String> {
     }
     let _ = w.destroy();
     if let Some(k) = key {
-        let accounts = { let mut s = p.store.lock().unwrap(); s.data.settings.steam_api_key = k; s.save(); s.data.steam_accounts.clone() };
+        let accounts = { let mut s = p.store.lock().unwrap(); s.data.settings.add_key(&k); s.save(); s.data.steam_accounts.clone() };
         for a in accounts { connect_steam(&p, a.steam_id, Some(a.persona)).await; }
     }
     Ok(steam_status_of(&p))
@@ -487,16 +534,39 @@ async fn steam_login(p: S<'_>) -> Result<Value, String> {
 // ---------- Epic Games par Pulse ----------
 
 #[tauri::command]
-fn epic_status(p: S<'_>) -> Value {
+fn epic_status(p: S<'_>) -> Value { epic_status_of(&p) }
+
+fn epic_status_of(p: &Pulse) -> Value {
     let s = p.store.lock().unwrap().data.clone();
     json!({ "account": s.epic_account, "folder": s.epic_folder, "ready": p.legendary.available() })
+}
+
+/// Si le launcher Epic est déjà connecté sur ce PC, Pulse reprend la connexion tout seul.
+async fn epic_auto(p: &Pulse) -> bool {
+    if p.store.lock().unwrap().data.epic_account.is_some() { return true; }
+    if Legendary::epic_launcher_logged() {
+        if p.legendary.ensure(&p.client).await.is_err() { return false; }
+        if let Some(name) = p.legendary.import_epic_login().await {
+            { let mut s = p.store.lock().unwrap(); s.data.epic_account = Some(name); s.save(); }
+            import_epic_installs(p).await;
+            return true;
+        }
+    }
+    false
+}
+
+async fn import_epic_installs(p: &Pulse) {
+    let installed: Vec<Game> = p.library.games.lock().unwrap().iter().filter(|g| g.platform == "epic" && g.installed && g.install_dir.is_some() && g.launch.as_ref().map(|l| l.kind != "legendary").unwrap_or(true)).cloned().collect();
+    for g in installed { let _ = p.legendary.import(&g.store_id, g.install_dir.as_deref().unwrap_or("")).await; }
 }
 
 /// Connexion au compte Epic par la page officielle d'Epic (Pulse ne voit pas le mot de passe), puis
 /// les jeux déjà installés par le launcher Epic sont confiés à Pulse : plus besoin du launcher Epic.
 #[tauri::command]
 async fn epic_login(p: S<'_>) -> Result<Value, String> {
-    if let Err(e) = p.legendary.ensure(&p.client).await { return Err(if e == "network" { "Erreur de connexion.".into() } else { "Impossible de préparer la connexion Epic.".into() }); }
+    if let Err(e) = p.legendary.ensure(&p.client).await { log_to(&p.data_dir, &format!("legendary {e}")); return Err(if e.starts_with("network") { "Erreur de connexion : impossible de télécharger l'outil Epic, réessaie.".into() } else { "Impossible de préparer la connexion Epic.".into() }); }
+    // Launcher Epic déjà connecté sur le PC : rien à faire.
+    if epic_auto(&p).await { p.library.scan().await; p.update.notify_one(); return Ok(epic_status_of(&p)); }
     let url = url::Url::parse(pulse_core::stores::legendary::LOGIN_URL).map_err(err)?;
     if let Some(w) = p.app.get_webview_window("epic-login") { let _ = w.destroy(); }
     let w = WebviewWindowBuilder::new(&p.app, "epic-login", WebviewUrl::External(url)).title("Connexion à Epic Games").inner_size(900.0, 780.0).center().build().map_err(err)?;
@@ -513,8 +583,7 @@ async fn epic_login(p: S<'_>) -> Result<Value, String> {
     let name = p.legendary.login(&code).await.map_err(|_| "La connexion à Epic a échoué, réessaie.".to_string())?;
     { let mut s = p.store.lock().unwrap(); s.data.epic_account = Some(name); s.save(); }
     // Jeux déjà installés avec le launcher Epic : repris par Pulse sans rien retélécharger.
-    let installed: Vec<Game> = p.library.games.lock().unwrap().iter().filter(|g| g.platform == "epic" && g.installed && g.install_dir.is_some()).cloned().collect();
-    for g in installed { let _ = p.legendary.import(&g.store_id, g.install_dir.as_deref().unwrap_or("")).await; }
+    import_epic_installs(&p).await;
     p.library.scan().await;
     p.update.notify_one();
     Ok(epic_status(p))
@@ -564,8 +633,8 @@ async fn store_details(p: S<'_>, app_id: String) -> Result<Value, String> {
 
 #[tauri::command]
 async fn friends_list(p: S<'_>) -> Result<Value, String> {
-    let (accounts, key) = { let s = p.store.lock().unwrap(); (s.data.steam_accounts.clone(), s.data.settings.steam_api_key.clone()) };
-    let Some(me) = accounts.first() else { return Ok(json!({ "friends": [], "error": "no_account" })) };
+    let (me, key) = { let s = p.store.lock().unwrap(); (s.data.primary().cloned(), s.data.settings.all_keys().into_iter().next().unwrap_or_default()) };
+    let Some(me) = me else { return Ok(json!({ "friends": [], "error": "no_account" })) };
     match pulse_core::steamweb::friends(&p.client, &me.steam_id, &key).await {
         Ok(f) => Ok(json!({ "friends": f, "error": null })),
         Err(e) => Ok(json!({ "friends": [], "error": e })),
@@ -575,8 +644,8 @@ async fn friends_list(p: S<'_>) -> Result<Value, String> {
 /// Jeux en commun avec un ami (ceux qu'il a, et que j'ai aussi), du plus joué par lui au moins joué.
 #[tauri::command]
 async fn friend_common(p: S<'_>, steam_id: String) -> Result<Value, String> {
-    let (mine, key): (std::collections::HashSet<String>, String) = { let s = p.store.lock().unwrap(); (s.data.steam_accounts.iter().flat_map(|a| a.owned.iter().map(|o| o.id.clone())).collect(), s.data.settings.steam_api_key.clone()) };
-    match steam_account::fetch_owned(&p.client, &steam_id, &key).await {
+    let (mine, key): (std::collections::HashSet<String>, String) = { let s = p.store.lock().unwrap(); (s.data.steam_accounts.iter().flat_map(|a| a.owned.iter().map(|o| o.id.clone())).collect(), s.data.settings.all_keys().into_iter().next().unwrap_or_default()) };
+    match steam_account::fetch_owned(&p.client, &steam_id, &[key]).await {
         Ok((mut games, _)) => {
             games.retain(|g| mine.contains(&g.id));
             games.sort_by(|a, b| b.minutes.cmp(&a.minutes));
@@ -589,7 +658,7 @@ async fn friend_common(p: S<'_>, steam_id: String) -> Result<Value, String> {
 /// Actions Steam autorisées depuis l'interface : discuter, rejoindre une partie, voir un profil ou un jeu.
 #[tauri::command]
 fn steam_open(uri: String) -> bool {
-    let ok = ["steam://friends/message/", "steam://friends/joingame/", "steam://url/SteamIDPage/", "steam://store/", "steam://open/friends"].iter().any(|p| uri.starts_with(p));
+    let ok = ["steam://friends/message/", "steam://friends/joingame/", "steam://url/SteamIDPage/", "steam://store/", "steam://open/friends", "steam://install/"].iter().any(|p| uri.starts_with(p));
     if ok { let _ = open::that_detached(uri); }
     ok
 }
@@ -692,6 +761,8 @@ async fn update_install(p: S<'_>, url: String) -> Result<bool, String> {
     fs::create_dir_all(&dir).map_err(err)?;
     let setup = dir.join("Pulse-Setup.exe");
     fs::write(&setup, &bytes).map_err(err)?;
+    // Pas de marque « téléchargé depuis Internet » : Windows ne demande pas « Voulez-vous exécuter ce fichier ? ».
+    let _ = fs::remove_file(format!("{}:Zone.Identifier", setup.display()));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -852,6 +923,22 @@ pub fn run() {
                     let mut accs: Vec<(String, Option<String>)> = p.store.lock().unwrap().data.steam_accounts.iter().map(|s| (s.steam_id.clone(), Some(s.persona.clone()))).collect();
                     if accs.is_empty() { accs = steam_account::local_accounts(sp.as_deref()).into_iter().take(1).map(|a| (a.steam_id, Some(a.persona))).collect(); }
                     for (id, persona) in accs { connect_steam(&p, id, persona).await; }
+                    if epic_auto(&p).await { p.library.scan().await; p.update.notify_one(); }
+                    // Installations Steam en cours (ou restées bloquées) : suivies, et arrêtées proprement si Steam ne fait rien.
+                    let pending: Vec<Game> = p.library.games.lock().unwrap().iter().filter(|g| g.platform == "steam" && g.installing).cloned().collect();
+                    for g in pending { watch_install(p.clone(), g); }
+                    {
+                        // Nouveaux jeux installés ou désinstallés (dans Steam, Epic…) : vus en 10 s.
+                        let p = p.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let mut last = p.library.fingerprint();
+                            loop {
+                                tokio::time::sleep(Duration::from_secs(10)).await;
+                                let now = p.library.fingerprint();
+                                if now != last { last = now; p.library.scan().await; p.update.notify_one(); p.library.resolve_titles().await; }
+                            }
+                        });
+                    }
                     p.library.resolve_titles().await;
                 });
             }
@@ -860,7 +947,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_logout, install_locations, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_logout, install_locations, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

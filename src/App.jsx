@@ -5,6 +5,7 @@ import { supabase, loadProfile, pullLibrary, pushLibrary } from './cloud.js';
 import { accentFor } from './accent.js';
 import { simpleError } from './errors.js';
 import { Backdrop } from './ui/Backdrop.jsx';
+import { GameMenu } from './ui/GameMenu.jsx';
 import { TopBar, Rail } from './ui/Chrome.jsx';
 import { Palette } from './ui/Palette.jsx';
 import { InstallDialog } from './ui/InstallDialog.jsx';
@@ -234,7 +235,13 @@ export default function App() {
     try { await api.cancelDownload(g.key); } catch (e) { flash(simpleError(e)); }
   };
   const downloads = Object.entries(progress).filter(([, v]) => v && !v.done).map(([k, v]) => ({ game: byKey.get(k), progress: v })).filter((x) => x.game);
-  const favorite = async (g) => { await api.setFavorite(g.key, !g.favorite); if (session) setTimeout(() => syncRef.current(), 400); };
+  // Favori : affiché tout de suite, enregistré ensuite.
+  const favorite = (g) => {
+    const on = !g.favorite;
+    setLib((l) => ({ ...l, games: l.games.map((x) => (x.key === g.key ? { ...x, favorite: on } : x)) }));
+    api.setFavorite(g.key, on).catch(() => {});
+    if (session) setTimeout(() => syncRef.current(), 400);
+  };
   const openGame = (g) => { lastGame.current = g; setGameKey(g.key); setPage('game'); };
   const go = (p) => {
     if ((p === 'home' || p === 'library') && inFeed) { setScrollReq({ to: p, t: Date.now() }); setSection(p); return; }
@@ -281,7 +288,8 @@ export default function App() {
 
   return (
     <div className="app">
-      <Backdrop game={shown} dim={dim} />
+      <GameMenu byKey={byKey} onPlay={play} onInstall={install} onFavorite={favorite} onOpen={openGame} onPrefer={prefer} onFolder={(g) => api.openFolder(g.key)} onCancel={cancelDl} progress={progress} />
+      <Backdrop game={page === 'store' || page === 'friends' ? null : page === 'storegame' ? (storeItem ? { key: `store:${storeItem.appId}`, title: storeItem.name, art: { hero: storeItem.image } } : null) : shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
         solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'friends' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />

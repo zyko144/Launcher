@@ -106,17 +106,31 @@ pub fn scan(over: Option<&Path>, accounts: &[String], extra_libraries: &[PathBuf
             if let Some(g) = read_manifest(&f.path(), &steamapps) { games.insert(g.store_id.clone(), g); }
         }
     }
+    // Le premier compte est le principal : ses heures sont les seules affichées.
+    // Les autres comptes ajoutent leurs jeux (jouables) sans compter leurs heures.
     let accounts: Vec<String> = if accounts.is_empty() {
         let local: Vec<String> = crate::stores::steam_account::local_accounts(Some(&steam)).into_iter().take(1).filter_map(|a| crate::stores::steam_account::account_id(&a.steam_id)).collect();
-        if local.is_empty() { vec!["*".to_string()] } else { local }
+        if !local.is_empty() { local } else {
+            // Pas de liste des comptes : le seul dossier de compte présent.
+            let dirs: Vec<String> = fs::read_dir(steam.join("userdata")).map(|r| r.flatten().map(|d| d.file_name().to_string_lossy().into_owned()).filter(|n| n != "0" && n.chars().all(|c| c.is_ascii_digit())).collect()).unwrap_or_default();
+            if dirs.len() == 1 { dirs } else { vec![] }
+        }
     } else { accounts.to_vec() };
-    for (id, (lp, pt)) in played(&steam, &accounts) {
-        if let Some(g) = games.get_mut(&id) { g.playtime_store_minutes = pt; continue; }
-        let (l, i) = launch(&id);
-        games.insert(id.clone(), Game {
-            key: format!("steam:{id}"), platform: "steam".into(), store_id: id, title: None, needs_title: true,
-            installed: false, playtime_store_minutes: pt, last_played_store: unix_to_iso(lp), launch: l, install: i, ..Default::default()
-        });
+    for (n, acc) in accounts.iter().enumerate() {
+        let primary = n == 0;
+        let owner = acc.parse::<u64>().ok().map(|v| (v + 76561197960265728).to_string());
+        for (id, (lp, pt)) in played(&steam, std::slice::from_ref(acc)) {
+            if let Some(g) = games.get_mut(&id) {
+                if primary { g.playtime_store_minutes = pt; if lp > 0 { g.last_played_store = unix_to_iso(lp); } }
+                continue;
+            }
+            let (l, i) = launch(&id);
+            games.insert(id.clone(), Game {
+                key: format!("steam:{id}"), platform: "steam".into(), store_id: id, title: None, needs_title: true, installed: false,
+                playtime_store_minutes: if primary { pt } else { 0 }, last_played_store: if primary { unix_to_iso(lp) } else { None },
+                owner: if primary { None } else { owner.clone() }, launch: l, install: i, ..Default::default()
+            });
+        }
     }
     SteamScan { available: true, games: games.into_values().collect(), steam_path: Some(steam) }
 }

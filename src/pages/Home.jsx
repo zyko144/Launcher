@@ -69,7 +69,7 @@ export function Home({ games, focus, setFocus, states, progress = {}, failures =
             {recents.map((g) => {
               const on = g.key === game.key;
               return (
-                <button key={g.key} className={`recent ${on ? 'active' : ''}`} style={{ width: on ? 232 : 124, height: on ? 130 : 70 }} onClick={() => setFocus(g)} aria-label={g.title} aria-pressed={on}>
+                <button key={g.key} data-game={g.key} className={`recent ${on ? 'active' : ''}`} style={{ width: on ? 232 : 124, height: on ? 130 : 70 }} onClick={() => setFocus(g)} aria-label={g.title} aria-pressed={on}>
                   <div className="frame"><GameArt game={g} kind="bare" eager /><div className="shade" /></div>
                   <span className="name">{g.title}</span>
                   {g.playtime > 0 && <span className="hours">{playtime(g.playtime)}</span>}

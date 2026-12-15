@@ -69,11 +69,11 @@ function Stores({ onRescan }) {
   if (!st || !plats) return <Panel><div className="g-skel"><span className="shimmer" /></div></Panel>;
   const epic = plats.find((p) => p.platform === 'epic') || { count: 0 };
   const others = plats.filter((p) => p.platform !== 'steam' && p.platform !== 'epic');
-  const anyPrivate = st.accounts.some((a) => a.error === 'private');
+  const anyPrivate = st.accounts.some((a) => a.error === 'private' || a.partial);
   return (
     <>
       <Panel i={0}>
-        <div className="store-head"><PlatformIcon platform="steam" size={30} /><div><h2>Steam</h2><p>Tous tes jeux Steam, même jamais installés, avec tes vraies heures de jeu.</p></div></div>
+        <div className="store-head"><PlatformIcon platform="steam" size={30} /><div><h2>Steam</h2><p>Tous les jeux de tes comptes. Les heures affichées sont celles du compte <b>principal</b>. Un jeu d'un autre compte se lance quand même : Pulse connecte Steam au bon compte tout seul.</p></div></div>
         {st.accounts.length === 0 && (
           <Steps items={[
             { text: <>Choisis ton compte ci-dessous (Pulse voit les comptes déjà connectés dans Steam sur ce PC).</> },
@@ -86,12 +86,13 @@ function Stores({ onRescan }) {
             <div key={a.steamId} className={`acc ${a.error ? 'bad' : ''}`}>
               <span className="acc-dot" />
               <div className="acc-info">
-                <b>{a.persona}</b>
+                <b>{a.persona}{a.primary && <span className="step-tag">principal</span>}{a.active && <span className="step-tag soft">connecté dans Steam</span>}</b>
                 <small>
-                  {a.error === 'private' ? 'Profil privé : jeux non visibles' : a.error === 'network' ? 'Erreur de connexion' : `${a.count} jeux · ${a.source === 'api' ? 'via ta clé Steam' : 'via ton profil public'}`}
+                  {a.error === 'private' ? 'Profil privé : jeux non visibles' : a.error === 'network' ? 'Erreur de connexion' : a.partial ? `Seulement ${a.count} jeu${a.count > 1 ? 'x' : ''} visible${a.count > 1 ? 's' : ''} : profil privé, crée une clé avec ce compte` : `${a.count} jeux · ${a.hours.toLocaleString('fr-FR')} h${a.primary ? '' : ' (non comptées)'}`}
                   {a.fetchedAt && !a.error ? ` · mis à jour ${relative(a.fetchedAt)}` : ''}
                 </small>
               </div>
+              {!a.primary && st.accounts.length > 1 && <button className="btn-ghost small" disabled={!!busy} onClick={() => run('p' + a.steamId, () => api.steamSetPrimary(a.steamId))}><Icon name="star" size={14} />Principal</button>}
               <button className="btn-ghost small" disabled={!!busy} onClick={() => run('r' + a.steamId, () => api.steamConnect(a.steamId, a.persona))}><Icon name="refresh" size={14} className={busy === 'r' + a.steamId ? 'spin' : ''} />Actualiser</button>
               <button className="btn-ghost small" disabled={!!busy} onClick={() => run('d' + a.steamId, () => api.steamDisconnect(a.steamId))}>Retirer</button>
             </div>
@@ -108,8 +109,8 @@ function Stores({ onRescan }) {
         {(anyPrivate || st.hasApiKey) && (
           <div className="key-box">
             <b>{st.hasApiKey ? 'Clé Steam active' : 'Ton profil doit rester privé ?'}</b>
-            <p>{st.hasApiKey ? 'Pulse lit tes jeux et tes heures directement chez Steam, même avec un profil privé.' : 'Pulse peut créer une clé Steam pour toi : connecte-toi dans la fenêtre qui s’ouvre et clique sur « Register ». Pulse récupère la clé tout seul.'}</p>
-            <button className="btn-ghost" disabled={!!busy} onClick={() => run('key', api.steamKeyWizard)}><Icon name="key" size={15} />{busy === 'key' ? 'En attente de Steam…' : st.hasApiKey ? 'Changer de clé' : 'Créer ma clé automatiquement'}</button>
+            <p>Une clé Steam voit tous les jeux du compte qui l’a créée, même en privé. {st.keys ? `${st.keys} clé${st.keys > 1 ? 's' : ''} enregistrée${st.keys > 1 ? 's' : ''}. ` : ''}Pour un compte dont les jeux n’apparaissent pas : clique ci-dessous, connecte-toi <b>avec ce compte</b> dans la fenêtre, puis « Register ». Pulse récupère la clé tout seul.</p>
+            <button className="btn-ghost" disabled={!!busy} onClick={() => run('key', api.steamKeyWizard)}><Icon name="key" size={15} />{busy === 'key' ? 'En attente de Steam…' : st.hasApiKey ? 'Ajouter la clé d’un autre compte' : 'Créer ma clé automatiquement'}</button>
           </div>
         )}
         {err && <div className="fail" style={{ marginTop: 12 }}><Icon name="info" size={16} />{err}</div>}

@@ -55,7 +55,7 @@ export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, fil
       {list.length === 0 ? <div className="empty">Aucun jeu ici.</div> : (
         <div className="grid">
           {list.map((g, i) => (
-            <motion.div key={g.key} className={`card ${g.installed ? '' : 'not-installed'}`}
+            <motion.div key={g.key} data-game={g.key} className={`card ${g.installed ? '' : 'not-installed'}`}
               initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: Math.min(i, 24) * 0.018, ease: [0.22, 1, 0.36, 1] }}
               onClick={() => onOpen(g)} onMouseEnter={() => setFocusPreview(g)} role="button" tabIndex={0} aria-label={g.title}
               onKeyDown={(e) => { if (e.key === 'Enter') onOpen(g); }}>

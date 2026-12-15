@@ -25,8 +25,8 @@ export function Variants({ game, onPrefer }) {
             <span className="g-label">Lancer avec</span>
             {game.variants.map((v) => (
               <button key={v.key} className={`menu-item ${v.key === game.key ? 'on' : ''}`} onClick={() => { setOpen(false); if (v.key !== game.key) onPrefer(game, v.key); }}>
-                {platformName(v.platform)}
-                <small>{v.installed ? 'installé' : 'non installé'}</small>
+                {platformName(v.platform)}{v.label ? ` · ${v.label}` : ''}
+                <small>{v.account ? `${v.account} · ` : ''}{v.installed ? 'installé' : 'non installé'}</small>
                 {v.key === game.key && <Icon name="check" size={15} />}
               </button>
             ))}

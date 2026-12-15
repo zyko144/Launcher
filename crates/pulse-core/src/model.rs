@@ -72,6 +72,8 @@ pub struct GameView {
     pub size_bytes: Option<u64>,
     pub install_dir: Option<String>,
     pub playtime: u64,
+    /// Minutes comptées par Pulse (envoyées au compte Pulse).
+    pub tracked: u64,
     pub last_played: Option<String>,
     pub favorite: bool,
     /// Jeu Steam présent sur le compte Steam connecté ? (None = on ne sait pas)
@@ -86,7 +88,9 @@ pub struct GameView {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Variant { pub key: String, pub platform: String, pub installed: bool }
+pub struct Variant {
+    pub label: Option<String>,
+    pub account: Option<String>, pub key: String, pub platform: String, pub installed: bool }
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
