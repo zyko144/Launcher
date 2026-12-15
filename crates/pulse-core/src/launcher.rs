@@ -23,7 +23,7 @@ fn spawn_detached(exe: &Path, args: &[String], cwd: Option<&Path>) -> std::io::R
     c.spawn().map(|_| ())
 }
 
-fn processes() -> System {
+pub fn processes() -> System {
     let mut s = System::new_with_specifics(RefreshKind::new().with_processes(ProcessRefreshKind::new().with_exe(UpdateKind::Always)));
     s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new().with_exe(UpdateKind::Always));
     s

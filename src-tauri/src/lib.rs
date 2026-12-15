@@ -137,6 +137,7 @@ fn sysinfo_free(p: &std::path::Path) -> u64 {
 
 /// Téléchargement Epic par Pulse (Legendary) avec progression, pause (arrêt) et reprise.
 fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
+    { let mut s = p.store.lock().unwrap(); s.data.epic_pending.insert(g.key.clone(), folder.to_string_lossy().into_owned()); s.save(); }
     let pid = Arc::new(Mutex::new(None));
     p.epic_jobs.lock().unwrap().insert(g.key.clone(), EpicJob { pid: pid.clone(), folder: folder.clone(), paused: false });
     tokio::spawn(async move {
@@ -171,12 +172,14 @@ fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
         match r {
             Ok(()) => {
                 p.epic_jobs.lock().unwrap().remove(&g.key);
+                { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&g.key); s.save(); }
                 let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": true } }));
                 p.library.scan().await;
             }
             Err(_) if paused || cancelled => {}
             Err(e) => {
                 p.epic_jobs.lock().unwrap().remove(&g.key);
+                { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&g.key); s.save(); }
                 log_to(&p.data_dir, &format!("epic install {} : {e}", g.store_id));
                 let msg = match e.as_str() {
                     "space" => "Plus assez de place sur le disque.".to_string(),
@@ -219,6 +222,7 @@ async fn download_cancel(p: S<'_>, key: String) -> Result<bool, String> {
     let g = find(&p, &key)?;
     let job = p.epic_jobs.lock().unwrap().remove(&key);
     if let Some(job) = job {
+        { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&key); s.save(); }
         if let Some(id) = *job.pid.lock().unwrap() { Legendary::stop(id); }
         tokio::time::sleep(Duration::from_millis(800)).await;
         let _ = fs::remove_dir_all(&job.folder);
@@ -979,7 +983,16 @@ pub fn run() {
                     let mut accs: Vec<(String, Option<String>)> = p.store.lock().unwrap().data.steam_accounts.iter().map(|s| (s.steam_id.clone(), Some(s.persona.clone()))).collect();
                     if accs.is_empty() { accs = steam_account::local_accounts(sp.as_deref()).into_iter().take(1).map(|a| (a.steam_id, Some(a.persona))).collect(); }
                     for (id, persona) in accs { connect_steam(&p, id, persona).await; }
+                    // Legendary restés ouverts d'une ancienne session : arrêtés, puis téléchargements Epic repris.
+                    p.legendary.kill_strays();
                     if epic_auto(&p).await { p.library.scan().await; p.update.notify_one(); }
+                    let pending: Vec<(String, String)> = p.store.lock().unwrap().data.epic_pending.clone().into_iter().collect();
+                    for (key, folder) in pending {
+                        match p.library.find(&key) {
+                            Some(g) if !g.installed => start_epic_install(p.clone(), g, PathBuf::from(folder)),
+                            _ => { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&key); s.save(); }
+                        }
+                    }
                     // Installations Steam en cours (ou restées bloquées) : suivies, et arrêtées proprement si Steam ne fait rien.
                     let pending: Vec<Game> = p.library.games.lock().unwrap().iter().filter(|g| g.platform == "steam" && g.installing).cloned().collect();
                     for g in pending { watch_install(p.clone(), g); }

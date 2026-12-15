@@ -49,6 +49,8 @@ pub struct StoreData {
     pub epic_account: Option<String>,
     /// Dossier où Pulse installe les jeux Epic.
     pub epic_folder: Option<String>,
+    /// Téléchargements Epic pas finis (jeu → dossier) : repris au lancement de Pulse.
+    pub epic_pending: BTreeMap<String, String>,
     /// Boutique choisie pour lancer un jeu présent sur plusieurs boutiques : titre réduit → clé du jeu.
     pub preferred: BTreeMap<String, String>,
 }

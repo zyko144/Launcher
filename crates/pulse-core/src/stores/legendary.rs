@@ -69,6 +69,23 @@ impl Legendary {
         v.get("account").and_then(|a| a.as_str()).filter(|a| !a.is_empty() && *a != "<not logged in>").map(String::from)
     }
 
+    /// Tailles d'un jeu (à télécharger, sur le disque) d'après son manifeste Epic.
+    pub async fn sizes(&self, app: &str) -> (u64, u64) {
+        let Some(v) = self.json(&["info", app, "--json"]).await else { return (0, 0) };
+        let g = |k: &str| v.pointer(&format!("/manifest/{k}")).and_then(|x| x.as_u64()).unwrap_or(0);
+        (g("download_size"), g("disk_size"))
+    }
+
+    /// Arrête les Legendary restés ouverts d'une session précédente de Pulse (ils bloqueraient les suivants).
+    pub fn kill_strays(&self) {
+        let exe = self.exe.to_string_lossy().to_lowercase();
+        let sys = crate::launcher::processes();
+        for (pid, pr) in sys.processes() {
+            let path = pr.exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if path == exe { Self::stop(pid.as_u32()); }
+        }
+    }
+
     /// Vérifie la session Epic en ligne : Some(nom) si elle marche encore.
     pub async fn session_ok(&self) -> Option<String> {
         let v = self.json(&["status", "--json"]).await?;
@@ -112,6 +129,9 @@ impl Legendary {
         if let Some(f) = logf.as_mut() { let _ = writeln!(f, "\n=== {} install {app} -> {}", crate::model::now_iso(), folder.display()); }
         if let Some(parent) = folder.parent() { let _ = std::fs::create_dir_all(parent); }
         let folder_s = folder.to_string_lossy().into_owned();
+        // Taille du jeu : la progression est mesurée sur le dossier, Legendary n'écrivant pas toujours ses lignes de progression.
+        let (dl_total, disk_total) = self.sizes(app).await;
+        if let Some(f) = logf.as_mut() { let _ = writeln!(f, "taille : {dl_total} à télécharger, {disk_total} sur le disque"); }
         let _g = self.lock.lock().await;
         let mut child = self.command(&["-y", "-v", "install", app, "--game-folder", &folder_s, "--skip-sdl"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         let stderr = child.stderr.take();
@@ -123,15 +143,36 @@ impl Legendary {
             tokio::spawn(async move { let mut lines = BufReader::new(s).lines(); while let Ok(Some(l)) = lines.next_line().await { let _ = tx.send(l); } });
         }
         drop(tx);
-        let mut p = Progress::default();
+        let mut p = Progress { total: disk_total, ..Default::default() };
         let mut error: Option<String> = None;
         let mut finished = false;
         let mut last_err: Option<String> = None;
-        while let Some(line) = rx.recv().await {
+        let mut from_lines = false;
+        let mut last_size: (u64, std::time::Instant) = (dir_size(folder), std::time::Instant::now());
+        let start_size = last_size.0;
+        loop {
+            let line = tokio::select! {
+                l = rx.recv() => match l { Some(l) => l, None => break },
+                _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {
+                    if !from_lines && disk_total > 0 {
+                        let f = folder.to_path_buf();
+                        let size = tokio::task::spawn_blocking(move || dir_size(&f)).await.unwrap_or(0);
+                        let dt = last_size.1.elapsed().as_secs_f64().max(0.1);
+                        let speed = size.saturating_sub(last_size.0) as f64 / dt;
+                        p.speed = if p.speed > 0.0 { p.speed * 0.6 + speed * 0.4 } else { speed };
+                        last_size = (size, std::time::Instant::now());
+                        p.bytes = size;
+                        p.total = disk_total;
+                        p.pct = (size as f64 / disk_total as f64 * 100.0).min(99.5);
+                        if size > start_size { on_progress(p.clone()); }
+                    }
+                    continue;
+                }
+            };
             if let Some(f) = logf.as_mut() { let _ = writeln!(f, "{line}"); }
             let up = line.to_uppercase();
             if up.contains(": ERROR:") || up.contains(": CRITICAL:") || up.contains("! FAILURE") || up.contains("TRACEBACK") || (up.contains("ERROR") && !up.contains("DEBUG")) { last_err = Some(line.trim().to_string()); }
-            if parse_line(&line, &mut p) { on_progress(p.clone()); }
+            if parse_line(&line, &mut p) { if line.contains("= Progress:") { from_lines = true; } if from_lines { on_progress(p.clone()); } }
             let low = line.to_lowercase();
             if low.contains("finished installation") { finished = true; }
             if low.contains("not enough available disk space") || low.contains("not enough space") { error = Some("space".into()); }
@@ -181,6 +222,12 @@ pub fn extract_code(text: &str) -> Option<String> {
     let t = text.trim().trim_matches('"');
     if t.len() == 32 && t.chars().all(|c| c.is_ascii_hexdigit()) { return Some(t.to_lowercase()); }
     None
+}
+
+/// Taille d'un dossier (tous les fichiers dedans).
+pub fn dir_size(p: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else { return 0 };
+    rd.flatten().map(|e| match e.file_type() { Ok(t) if t.is_dir() => dir_size(&e.path()), Ok(_) => e.metadata().map(|m| m.len()).unwrap_or(0), _ => 0 }).sum()
 }
 
 fn mib(s: &str) -> Option<u64> { s.trim().split_whitespace().next()?.parse::<f64>().ok().map(|v| (v * 1024.0 * 1024.0) as u64) }
