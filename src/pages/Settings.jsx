@@ -1,139 +1,238 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { Avatar } from '../ui/Chrome.jsx';
+import { PlatformIcon } from '../ui/PlatformIcon.jsx';
 import { api } from '../api.js';
-import { platformName, PLATFORMS } from '../format.js';
+import { platformName, relative } from '../format.js';
+import { simpleError } from '../errors.js';
 
 const ease = [0.22, 1, 0.36, 1];
+const TABS = [
+  { id: 'stores', label: 'Boutiques' },
+  { id: 'account', label: 'Compte Pulse' },
+  { id: 'library', label: 'Bibliothèque' },
+  { id: 'images', label: 'Images' },
+  { id: 'updates', label: 'Mises à jour' },
+];
 
-export function Settings({ profile, email, platforms, onLogout, onLogin, onRescan, update, onUpdate, updating, onCheckUpdate }) {
-  const [s, setS] = useState(null);
-  const [key, setKey] = useState('');
-  const [saved, setSaved] = useState(false);
-  const [scanning, setScanning] = useState(false);
-  useEffect(() => { api.getSettings().then((x) => { setS(x); setKey(x.steamGridDbKey || ''); }); }, []);
-  const detected = (platforms && platforms.detected) || {};
-  const save = async () => { await api.setSettings({ steamGridDbKey: key }); setSaved(true); setTimeout(() => setSaved(false), 2500); };
-  const rescan = async () => { setScanning(true); await onRescan(); setScanning(false); };
-  const panel = (i, children) => (
-    <motion.section className="panel glass" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06, duration: 0.5, ease }}>{children}</motion.section>
-  );
+export function Settings(props) {
+  const [tab, setTab] = useState('stores');
   return (
     <div className="page-scroll">
       <div className="lib-head"><h1>Réglages</h1></div>
-      <div className="settings">
-        {panel(0, <>
-          <h2>Compte</h2>
-          {profile ? (
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <div className="row"><Avatar profile={profile} size={48} /><div><b style={{ display: 'block', fontSize: 16 }}>{profile.username}</b><small style={{ color: 'var(--faint)' }}>{email} · temps de jeu et favoris synchronisés</small></div></div>
-              <button className="btn-ghost" onClick={onLogout}><Icon name="logout" size={16} />Se déconnecter</button>
-            </div>
-          ) : (
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <p style={{ margin: 0 }}>Tu utilises Pulse sans compte : rien n'est sauvegardé en ligne.</p>
-              <button className="btn-ghost" onClick={onLogin}><Icon name="user" size={16} />Se connecter</button>
-            </div>
-          )}
-        </>)}
-        {panel(1, <SteamPanel />)}
-        {panel(2, <>
-          <h2>Plateformes</h2>
-          <p>Active les boutiques dont tu veux voir les jeux. Pour en ajouter une, ouvre son launcher, connecte-toi, puis « Rechercher à nouveau ».</p>
-          <PlatformList />
-          <div className="row" style={{ marginTop: 14 }}>
-            <button className="btn-ghost" onClick={rescan} disabled={scanning}><Icon name="refresh" size={16} className={scanning ? 'spin' : ''} />{scanning ? 'Recherche…' : 'Rechercher à nouveau'}</button>
-          </div>
-        </>)}
-        {panel(3, <>
-          <h2>Images des jeux</h2>
-          <p>Pulse prend les images officielles (Steam, Epic) puis cherche le même jeu sur le magasin Steam. Pour les jeux qui n'y sont pas, ajoute une clé SteamGridDB, la base d'images de jeux gratuite : <a onClick={() => api.openExternal('https://www.steamgriddb.com/profile/preferences/api')}>créer ma clé</a>.</p>
-          <div className="row">
-            <input className="input" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Clé API SteamGridDB" aria-label="Clé API SteamGridDB" spellCheck={false} />
-            <button className="btn-ghost" onClick={save}>Enregistrer</button>
-            {saved && <span className="ok">Enregistrée · images en cours de recherche</span>}
-          </div>
-        </>)}
-        {panel(4, <>
-          <h2>Mises à jour</h2>
-          <p>Pulse {s ? s.version : ''}{update && update.current ? ` (${update.current})` : ''} · vérifie tout seul au démarrage et toutes les 30 minutes, puis s'installe et redémarre en un clic.</p>
-          <div className="row">
-            {update && update.available
-              ? <button className="btn-play" style={{ height: 44, padding: '0 22px', fontSize: 14 }} onClick={onUpdate} disabled={updating}><Icon name="download" size={16} />{updating ? 'Mise à jour…' : `Installer la mise à jour (${update.latest})`}</button>
-              : <span className="ok">{update ? 'Pulse est à jour' : 'Vérification…'}</span>}
-            <button className="btn-ghost" onClick={onCheckUpdate}><Icon name="refresh" size={16} />Vérifier</button>
-          </div>
-        </>)}
-      </div>
+      <LayoutGroup id="settings-tabs">
+        <div className="tabs" role="tablist">
+          {TABS.map((t) => (
+            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </LayoutGroup>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.div key={tab} className="settings" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease }}>
+          {tab === 'stores' && <Stores onRescan={props.onRescan} />}
+          {tab === 'account' && <Account {...props} />}
+          {tab === 'library' && <LibrarySettings onRescan={props.onRescan} />}
+          {tab === 'images' && <Images />}
+          {tab === 'updates' && <Updates {...props} />}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
 
-function SteamPanel() {
+function Panel({ children, i = 0 }) {
+  return <motion.section className="panel glass" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, duration: 0.45, ease }}>{children}</motion.section>;
+}
+
+function Steps({ items }) {
+  return <ol className="steps">{items.map((s, i) => <li key={i} className={s.done ? 'done' : ''}><span>{s.done ? <Icon name="check" size={13} stroke={2.8} /> : i + 1}</span><div>{s.text}</div></li>)}</ol>;
+}
+
+// ---------- Boutiques ----------
+function Stores({ onRescan }) {
   const [st, setSt] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [key, setKey] = useState('');
-  useEffect(() => { api.steamStatus().then(setSt); }, []);
-  const run = async (fn) => { setBusy(true); try { setSt(await fn()); } finally { setBusy(false); } };
-  if (!st) return <h2>Compte Steam</h2>;
-  const c = st.connected;
+  const [plats, setPlats] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState(null);
+  const reload = async () => { setSt(await api.steamStatus()); setPlats(await api.platformsStatus()); };
+  useEffect(() => { reload(); }, []);
+  const run = async (name, fn) => {
+    setBusy(name); setErr(null);
+    try { const r = await fn(); if (r && r.accounts) setSt(r); setPlats(await api.platformsStatus()); }
+    catch (e) { setErr(simpleError(e)); }
+    finally { setBusy(''); }
+  };
+  if (!st || !plats) return <Panel><div className="g-skel"><span className="shimmer" /></div></Panel>;
+  const epic = plats.find((p) => p.platform === 'epic') || { count: 0 };
+  const others = plats.filter((p) => p.platform !== 'steam' && p.platform !== 'epic');
+  const anyPrivate = st.accounts.some((a) => a.error === 'private');
   return (
     <>
-      <h2>Compte Steam</h2>
-      <p>Connecte ton compte Steam pour voir <b>tous</b> tes jeux, même ceux jamais installés sur ce PC, et les installer depuis Pulse. Steam télécharge le jeu en arrière-plan ; la progression s'affiche ici.</p>
-      {c ? (
-        <>
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <div className="steam-acc">
-              <span className="steam-badge"><Icon name="steam" size={24} /></span>
-              <div><b style={{ display: 'block', fontSize: 16 }}>{c.persona}</b><small style={{ color: 'var(--faint)' }}>{c.error ? 'Liste des jeux non récupérée' : `${c.count} jeux possédés`}</small></div>
+      <Panel i={0}>
+        <div className="store-head"><PlatformIcon platform="steam" size={30} /><div><h2>Steam</h2><p>Tous tes jeux Steam, même jamais installés, avec tes vraies heures de jeu.</p></div></div>
+        {st.accounts.length === 0 && (
+          <Steps items={[
+            { text: <>Choisis ton compte ci-dessous (Pulse voit les comptes déjà connectés dans Steam sur ce PC).</> },
+            { text: <>Dans Steam, mets <b>Détails des jeux</b> en <b>Public</b> : Profil › Modifier le profil › Paramètres de confidentialité.</> },
+            { text: <>Clique sur <b>Actualiser</b> : tes jeux et tes heures arrivent.</> },
+          ]} />
+        )}
+        <div className="acc-list">
+          {st.accounts.map((a) => (
+            <div key={a.steamId} className={`acc ${a.error ? 'bad' : ''}`}>
+              <span className="acc-dot" />
+              <div className="acc-info">
+                <b>{a.persona}</b>
+                <small>
+                  {a.error === 'private' ? 'Profil privé : jeux non visibles' : a.error === 'network' ? 'Erreur de connexion' : `${a.count} jeux · ${a.source === 'api' ? 'via ta clé Steam' : 'via ton profil public'}`}
+                  {a.fetchedAt && !a.error ? ` · mis à jour ${relative(a.fetchedAt)}` : ''}
+                </small>
+              </div>
+              <button className="btn-ghost small" disabled={!!busy} onClick={() => run('r' + a.steamId, () => api.steamConnect(a.steamId, a.persona))}><Icon name="refresh" size={14} className={busy === 'r' + a.steamId ? 'spin' : ''} />Actualiser</button>
+              <button className="btn-ghost small" disabled={!!busy} onClick={() => run('d' + a.steamId, () => api.steamDisconnect(a.steamId))}>Retirer</button>
             </div>
-            <div className="row">
-              <button className="btn-ghost" disabled={busy} onClick={() => run(() => api.steamConnect(c.steamId, c.persona))}><Icon name="refresh" size={16} className={busy ? 'spin' : ''} />Actualiser</button>
-              <button className="btn-ghost" disabled={busy} onClick={() => run(api.steamLogin)}>Changer de compte</button>
-              <button className="btn-ghost" disabled={busy} onClick={() => run(api.steamDisconnect)}>Déconnecter</button>
-            </div>
-          </div>
-          {c.error === 'private' && <div className="warn">Ton profil Steam est privé : mets « Détails des jeux » en Public dans Steam (Profil › Modifier › Confidentialité).</div>}
-          {c.error && c.error !== 'private' && <div className="warn">Erreur de connexion à Steam. Réessaie avec Actualiser.</div>}
-        </>
-      ) : (
-        <div className="row">
-          {st.local.slice(0, 3).map((a) => (
-            <button key={a.steamId} className="btn-ghost" disabled={busy} onClick={() => run(() => api.steamConnect(a.steamId, a.persona))}><Icon name="steam" size={16} />Utiliser {a.persona}</button>
           ))}
-          <button className="btn-play" style={{ height: 44, padding: '0 22px', fontSize: 14 }} disabled={busy} onClick={() => run(api.steamLogin)}><Icon name="steam" size={17} />Se connecter avec Steam</button>
         </div>
-      )}
-      <details className="adv">
-        <summary>Clé API Steam (si ton profil doit rester privé)</summary>
-        <p style={{ marginTop: 10 }}>Crée une clé gratuite sur <a onClick={() => api.openExternal('https://steamcommunity.com/dev/apikey')}>steamcommunity.com/dev/apikey</a> (domaine : localhost). Elle reste sur ce PC.</p>
+        <div className="row" style={{ marginTop: 12 }}>
+          {st.local.map((a) => (
+            <button key={a.steamId} className="btn-play small-play" disabled={!!busy} onClick={() => run('a' + a.steamId, () => api.steamConnect(a.steamId, a.persona))}>
+              <Icon name="plus" size={16} />{busy === 'a' + a.steamId ? 'Ajout…' : `Ajouter ${a.persona}`}
+            </button>
+          ))}
+          <button className="btn-ghost" disabled={!!busy} onClick={() => run('login', api.steamLogin)}><Icon name="user" size={15} />Ajouter un autre compte</button>
+        </div>
+        {(anyPrivate || st.hasApiKey) && (
+          <div className="key-box">
+            <b>{st.hasApiKey ? 'Clé Steam active' : 'Ton profil doit rester privé ?'}</b>
+            <p>{st.hasApiKey ? 'Pulse lit tes jeux et tes heures directement chez Steam, même avec un profil privé.' : 'Pulse peut créer une clé Steam pour toi : connecte-toi dans la fenêtre qui s’ouvre et clique sur « Register ». Pulse récupère la clé tout seul.'}</p>
+            <button className="btn-ghost" disabled={!!busy} onClick={() => run('key', api.steamKeyWizard)}><Icon name="key" size={15} />{busy === 'key' ? 'En attente de Steam…' : st.hasApiKey ? 'Changer de clé' : 'Créer ma clé automatiquement'}</button>
+          </div>
+        )}
+        {err && <div className="fail" style={{ marginTop: 12 }}><Icon name="info" size={16} />{err}</div>}
+      </Panel>
+
+      <Panel i={1}>
+        <div className="store-head"><PlatformIcon platform="epic" size={30} /><div><h2>Epic Games <span className="step-tag">conseillé</span></h2><p>{epic.count ? `${epic.count} jeux trouvés, installés et possédés.` : 'Aucun jeu trouvé pour l’instant.'}</p></div></div>
+        <Steps items={[
+          { text: <>Ouvre Epic Games et connecte-toi à ton compte.</>, done: epic.count > 0 },
+          { text: <>Laisse Epic ouvert quelques secondes : il enregistre la liste de tes jeux sur le PC.</>, done: epic.count > 0 },
+          { text: <>Clique sur <b>Vérifier</b>. Si rien n’apparaît, lance un <b>Scan complet du PC</b> (onglet Bibliothèque).</>, done: epic.count > 0 },
+        ]} />
         <div className="row">
-          <input className="input" value={key} onChange={(e) => setKey(e.target.value)} placeholder={st.hasApiKey ? 'Clé enregistrée' : 'Clé API Steam'} aria-label="Clé API Steam" spellCheck={false} />
-          <button className="btn-ghost" disabled={busy} onClick={() => run(() => api.steamApiKey(key))}>Enregistrer</button>
+          <button className="btn-ghost" onClick={() => api.openLauncher('epic')}>Ouvrir Epic Games</button>
+          <button className="btn-play small-play" disabled={!!busy} onClick={() => run('epic', async () => { await onRescan(); })}><Icon name="refresh" size={15} className={busy === 'epic' ? 'spin' : ''} />Vérifier</button>
         </div>
-      </details>
+      </Panel>
+
+      <Panel i={2}>
+        <h2>Autres boutiques</h2>
+        <p>Les jeux installés sont trouvés tout seuls. Choisis ceux que tu veux voir.</p>
+        <div className="plat-list">
+          {others.map((p) => (
+            <div key={p.platform} className={`plat ${p.enabled ? '' : 'off'}`}>
+              <div className="plat-top">
+                <span className="row" style={{ gap: 8 }}><PlatformIcon platform={p.platform} size={20} /><b>{platformName(p.platform)}</b></span>
+                <button className={`switch ${p.enabled ? 'on' : ''}`} role="switch" aria-checked={p.enabled} aria-label={`Afficher ${platformName(p.platform)}`} onClick={async () => setPlats(await api.platformsSet(p.platform, !p.enabled))}><i /></button>
+              </div>
+              <small>{p.count ? `${p.count} jeu${p.count > 1 ? 'x' : ''}` : 'Aucun jeu trouvé'}</small>
+              <button className="link plat-open" onClick={() => api.openLauncher(p.platform)}>Ouvrir le launcher ↗</button>
+            </div>
+          ))}
+        </div>
+      </Panel>
     </>
   );
 }
 
-function PlatformList() {
-  const [list, setList] = useState(null);
-  useEffect(() => { api.platformsStatus().then(setList); }, []);
-  if (!list) return null;
+// ---------- Compte Pulse ----------
+function Account({ profile, email, onLogout, onLogin }) {
   return (
-    <div className="plat-list">
-      {list.map((p) => (
-        <div key={p.platform} className={`plat ${p.enabled ? '' : 'off'}`}>
-          <div className="plat-top">
-            <b>{platformName(p.platform)}</b>
-            <button className={`switch ${p.enabled ? 'on' : ''}`} role="switch" aria-checked={p.enabled} aria-label={`Afficher ${platformName(p.platform)}`} onClick={async () => setList(await api.platformsSet(p.platform, !p.enabled))}><i /></button>
-          </div>
-          <small>{p.count ? `${p.count} jeu${p.count > 1 ? 'x' : ''}` : 'Aucun jeu trouvé'}</small>
-          <button className="link plat-open" onClick={() => api.openLauncher(p.platform)}>Ouvrir le launcher ↗</button>
+    <Panel>
+      <h2>Compte Pulse</h2>
+      {profile ? (
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div className="row"><Avatar profile={profile} size={48} /><div><b style={{ display: 'block', fontSize: 16 }}>{profile.username}</b><small style={{ color: 'var(--faint)' }}>{email} · favoris et temps mesuré par Pulse synchronisés</small></div></div>
+          <button className="btn-ghost" onClick={onLogout}><Icon name="logout" size={16} />Se déconnecter</button>
         </div>
-      ))}
-    </div>
+      ) : (
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <p style={{ margin: 0 }}>Sans compte, rien n’est sauvegardé en ligne.</p>
+          <button className="btn-ghost" onClick={onLogin}><Icon name="user" size={16} />Se connecter</button>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+// ---------- Bibliothèque ----------
+function LibrarySettings({ onRescan }) {
+  const [d, setD] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.diskStatus().then(setD); }, []);
+  const scan = async () => { setBusy(true); try { setD(await api.diskScan()); } finally { setBusy(false); } };
+  return (
+    <>
+      <Panel>
+        <h2>Scan complet du PC</h2>
+        <p>Pulse fouille tous tes disques pour retrouver les jeux que les launchers ont oubliés : bibliothèques Steam, jeux Epic, jeux GOG. Fait tout seul une fois par jour.</p>
+        {d && (
+          <div className="scan-stats">
+            <div><b>{d.steamLibraries}</b><span>bibliothèques Steam</span></div>
+            <div><b>{d.epic}</b><span>jeux Epic</span></div>
+            <div><b>{d.gog}</b><span>jeux GOG</span></div>
+            <div><b>{d.at ? relative(new Date(d.at).toISOString()) : 'jamais'}</b><span>dernier scan</span></div>
+          </div>
+        )}
+        <div className="row">
+          <button className="btn-play small-play" disabled={busy} onClick={scan}><Icon name="search" size={15} />{busy ? 'Scan en cours…' : 'Scanner tout le PC'}</button>
+          {d && <label className="row check"><button className={`switch ${d.enabled ? 'on' : ''}`} role="switch" aria-checked={d.enabled} onClick={async () => setD(await api.diskScanEnable(!d.enabled))}><i /></button>Scan automatique</label>}
+        </div>
+      </Panel>
+      <Panel i={1}>
+        <h2>Relire les boutiques</h2>
+        <p>Après une installation faite en dehors de Pulse.</p>
+        <button className="btn-ghost" onClick={onRescan}><Icon name="refresh" size={16} />Rechercher à nouveau</button>
+      </Panel>
+    </>
+  );
+}
+
+// ---------- Images ----------
+function Images() {
+  const [key, setKey] = useState('');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { api.getSettings().then((s) => setKey(s.steamGridDbKey || '')); }, []);
+  return (
+    <Panel>
+      <h2>Images des jeux</h2>
+      <p>Pulse prend les images officielles (Steam, Epic). Pour les jeux qui n’en ont pas, ajoute une clé SteamGridDB (gratuite) : crée un compte sur le site, puis Préférences › API.</p>
+      <div className="row">
+        <input className="input" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Clé SteamGridDB" aria-label="Clé SteamGridDB" spellCheck={false} />
+        <button className="btn-ghost" onClick={async () => { await api.setSettings({ steamGridDbKey: key }); setSaved(true); setTimeout(() => setSaved(false), 2500); }}>Enregistrer</button>
+        <button className="link" onClick={() => api.openExternal('https://www.steamgriddb.com/profile/preferences/api')}>Obtenir une clé ↗</button>
+        {saved && <span className="ok">Enregistrée</span>}
+      </div>
+    </Panel>
+  );
+}
+
+// ---------- Mises à jour ----------
+function Updates({ update, onUpdate, updating, onCheckUpdate }) {
+  const [v, setV] = useState('');
+  useEffect(() => { api.getSettings().then((s) => setV(s.version || '')); }, []);
+  return (
+    <Panel>
+      <h2>Mises à jour</h2>
+      <p>Pulse {v}{update && update.current ? ` (${update.current})` : ''} · vérifie tout seul au démarrage et toutes les 30 minutes.</p>
+      <div className="row">
+        {update && update.available
+          ? <button className="btn-play small-play" onClick={onUpdate} disabled={updating}><Icon name="download" size={16} />{updating ? 'Mise à jour…' : 'Installer la mise à jour'}</button>
+          : <span className="ok">{update ? 'Pulse est à jour' : 'Vérification…'}</span>}
+        <button className="btn-ghost" onClick={onCheckUpdate}><Icon name="refresh" size={16} />Vérifier</button>
+      </div>
+    </Panel>
   );
 }

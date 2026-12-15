@@ -13,6 +13,9 @@ import { SteamSetup } from './ui/SteamSetup.jsx';
 import { Feed } from './pages/Feed.jsx';
 import { Game } from './pages/Game.jsx';
 import { Settings } from './pages/Settings.jsx';
+import { Store } from './pages/Store.jsx';
+import { StoreGame } from './pages/StoreGame.jsx';
+import { Friends } from './pages/Friends.jsx';
 import { Login } from './pages/Login.jsx';
 
 const ease = [0.22, 1, 0.36, 1];
@@ -42,6 +45,16 @@ export default function App() {
   const [progress, setProgress] = useState({});
   const [installFor, setInstallFor] = useState(null);
   const [failures, setFailures] = useState({});
+  const [storeItem, setStoreItem] = useState(null);
+  const [friends, setFriends] = useState({ friends: null, error: null });
+  // Amis Steam : au démarrage puis toutes les minutes.
+  useEffect(() => {
+    if (!api.friends) return;
+    const load = () => api.friends().then(setFriends).catch(() => setFriends({ friends: [], error: 'network' }));
+    const first = setTimeout(load, 2500);
+    const t = setInterval(load, 60000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, []);
   const dlRoom = useRef({});
   const [steamSetup, setSteamSetup] = useState(false);
   const askSteam = () => { try { if (localStorage.getItem('pulse-steam-asked')) return; localStorage.setItem('pulse-steam-asked', '1'); } catch {} setSteamSetup(true); };
@@ -78,7 +91,7 @@ export default function App() {
         setStates((s) => ({ ...s, [key]: st }));
         if (st === 'failed') {
           const g = gamesRef.current.find((x) => x.key === key);
-          const msg = g && g.owned === false ? "Ce jeu n'est pas dans ta bibliothèque Steam." : "Le jeu ne s'est pas lancé.";
+          const msg = g && g.otherAccount ? `Ce jeu est sur le compte Steam ${g.account || 'd’un autre compte'} : connecte-toi à ce compte dans Steam.` : g && g.owned === false ? "Ce jeu n'est pas dans ta bibliothèque Steam." : "Le jeu ne s'est pas lancé.";
           setFailures((f) => ({ ...f, [key]: msg }));
           flashRef.current(msg);
         }
@@ -146,7 +159,7 @@ export default function App() {
 
   // Flou du fond : suit le défilement dans l'accueil, plein dans les réglages, net sur la fiche d'un jeu.
   useEffect(() => {
-    if (page === 'settings') animate(dim, 1, { duration: 0.5 });
+    if (page === 'settings' || page === 'store' || page === 'friends') animate(dim, 1, { duration: 0.5 });
   }, [page]);
   useEffect(() => {
     let alive = true;
@@ -263,11 +276,11 @@ export default function App() {
     <div className="app">
       <Backdrop game={shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game'} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'friends' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence initial={false}>
-        <motion.main key={page === 'game' ? `game-${gameKey}` : inFeed ? 'feed' : page} className="page" {...pageMotion}>
+        <motion.main key={page === 'game' ? `game-${gameKey}` : page === 'storegame' ? `sg-${storeItem && storeItem.appId}` : inFeed ? 'feed' : page} className="page" {...pageMotion}>
           {inFeed && (
             <Feed section={section} onSection={setSection} scrollReq={scrollReq} dim={dim}
               initialScroll={feedScroll.current} saveScroll={(v) => { feedScroll.current = v; }}
@@ -275,12 +288,15 @@ export default function App() {
               libraryProps={{ games, platforms: lib.platforms, onOpen: openGame, onPlay: play, setFocusPreview: (g) => setPreviewKey(g.key), filter, setFilter, progress }} />
           )}
           {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} failure={failures[gameKey]} onBuy={buy} onPause={pauseDl} onCancel={cancelDl} onPrefer={prefer} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
+          {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
+          {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} />}
+          {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}
           {page === 'settings' && <Settings update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
         </motion.main>
       </AnimatePresence>
 
       <AnimatePresence>
-        {palette != null && <Palette games={games} initial={palette} onClose={() => setPalette(null)} onOpenGame={openGame} onPlay={play} go={go} />}
+        {palette != null && <Palette games={games} initial={palette} onClose={() => setPalette(null)} onOpenGame={openGame} onPlay={play} go={go} onStore={(it) => { setStoreItem(it); setPage('storegame'); }} />}
       </AnimatePresence>
       <AnimatePresence>
         {steamSetup && !loginOpen && <SteamSetup key="steam-setup" onDone={() => setSteamSetup(false)} />}

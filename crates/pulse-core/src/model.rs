@@ -52,6 +52,9 @@ pub struct Game {
     pub remote_art: Option<RemoteArt>,
     #[serde(default)]
     pub catalog_item_id: Option<String>,
+    /// Steam : compte (SteamID64) qui a installé le jeu (champ LastOwner du manifest).
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 /// Ce que voit l'interface.
@@ -73,6 +76,9 @@ pub struct GameView {
     pub favorite: bool,
     /// Jeu Steam présent sur le compte Steam connecté ? (None = on ne sait pas)
     pub owned: Option<bool>,
+    /// Compte Steam qui possède le jeu (pseudo), et s'il n'est pas relié à Pulse.
+    pub account: Option<String>,
+    pub other_account: bool,
     /// Copies du même jeu sur d'autres boutiques (pour choisir « via Steam / via Epic »).
     pub variants: Vec<Variant>,
     pub art: ArtView,

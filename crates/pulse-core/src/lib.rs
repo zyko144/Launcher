@@ -6,6 +6,7 @@ pub mod library;
 pub mod model;
 pub mod registry;
 pub mod store;
+pub mod steamweb;
 pub mod stores;
 pub mod text;
 pub mod vdf;
@@ -24,7 +25,7 @@ mod tests {
 
     #[test]
     fn steam_installes_possedes_outils_ecartes() {
-        let r = steam::scan(Some(&demo().join("Steam")));
+        let r = steam::scan(Some(&demo().join("Steam")), &[], &[]);
         assert!(r.available);
         let ids: Vec<&str> = r.games.iter().map(|g| g.store_id.as_str()).collect();
         assert!(ids.contains(&"252950"));
@@ -36,7 +37,7 @@ mod tests {
 
     #[test]
     fn epic_manifests_lancement_silencieux() {
-        let g = epic::scan(Some(&demo().join("Epic")));
+        let g = epic::scan(Some(&demo().join("Epic")), &[]);
         assert!(g.len() >= 4);
         for x in g { assert!(x.launch.unwrap().target.ends_with("action=launch&silent=true")); }
     }
@@ -51,7 +52,7 @@ mod tests {
         ]);
         use base64::Engine;
         std::fs::write(dir.join("Catalog").join("catcache.bin"), base64::engine::general_purpose::STANDARD.encode(items.to_string())).unwrap();
-        let g = epic::scan(Some(&dir));
+        let g = epic::scan(Some(&dir), &[]);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].remote_art.as_ref().unwrap().cover.as_deref(), Some("https://x/tall.jpg"));
         assert!(g[0].install.as_ref().unwrap().target.contains("ns1%3Ait1%3AAppOne?action=install"));
@@ -69,7 +70,7 @@ mod tests {
         assert_eq!(rl.len(), 1);
         assert_eq!(rl[0].also_on.len(), 1);
         assert!(v.games.iter().any(|g| g.platform == "riot"));
-        store.lock().unwrap().data.steam = Some(crate::store::SteamLink { owned: vec![Owned { id: "570".into(), name: "Dota 2".into(), minutes: 10 }], ..Default::default() });
+        store.lock().unwrap().data.steam_accounts = vec![crate::store::SteamLink { steam_id: "76561198000000000".into(), owned: vec![Owned { id: "570".into(), name: "Dota 2".into(), minutes: 10 }], ..Default::default() }];
         lib.rebuild();
         let dota = lib.view().games.into_iter().find(|g| g.title == "Dota 2").unwrap();
         assert!(!dota.installed && dota.can_install);

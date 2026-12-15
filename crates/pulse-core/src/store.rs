@@ -11,7 +11,7 @@ pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, 
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct SteamLink { pub steam_id: String, pub persona: String, pub owned: Vec<Owned>, pub error: Option<String>, pub fetched_at: Option<String> }
+pub struct SteamLink { pub steam_id: String, pub persona: String, pub owned: Vec<Owned>, pub error: Option<String>, pub fetched_at: Option<String>, pub source: Option<String> }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -20,7 +20,10 @@ pub struct StoreData {
     pub playtime: BTreeMap<String, u64>,
     pub last_played: BTreeMap<String, String>,
     pub settings: Settings,
+    /// Ancien format (un seul compte) : repris dans steam_accounts au chargement.
     pub steam: Option<SteamLink>,
+    pub steam_accounts: Vec<SteamLink>,
+    pub full_scan: Option<bool>,
     /// Boutique choisie pour lancer un jeu présent sur plusieurs boutiques : titre réduit → clé du jeu.
     pub preferred: BTreeMap<String, String>,
 }
@@ -30,9 +33,14 @@ pub struct CloudRow { pub game_key: String, #[serde(default)] pub playtime_minut
 
 pub struct LocalStore { pub file: PathBuf, pub data: StoreData }
 
+impl StoreData {
+    pub fn full_scan(&self) -> bool { self.full_scan.unwrap_or(true) }
+}
+
 impl LocalStore {
     pub fn open(file: PathBuf) -> Self {
-        let data = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut data: StoreData = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        if let Some(old) = data.steam.take() { if data.steam_accounts.iter().all(|a| a.steam_id != old.steam_id) { data.steam_accounts.push(old); } }
         LocalStore { file, data }
     }
     pub fn save(&self) {

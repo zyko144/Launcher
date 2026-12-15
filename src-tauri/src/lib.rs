@@ -94,7 +94,7 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
     if g.platform == "steam" {
         let Some(steam_dir) = sp.clone() else { return Err("Steam n'est pas installé.".into()) };
         let lib = library.map(PathBuf::from).unwrap_or_else(|| steam_dir.clone());
-        let owner = p.store.lock().unwrap().data.steam.as_ref().map(|s| s.steam_id.clone());
+        let owner = p.store.lock().unwrap().data.steam_accounts.first().map(|s| s.steam_id.clone());
         steam::write_install_manifest(&lib, &g.store_id, g.title.as_deref().unwrap_or("Game"), owner.as_deref()).map_err(|_| "Impossible d'installer sur ce disque : choisis-en un autre.".to_string())?;
         let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
         pulse_core::launcher::restart_steam_silent(Some(&steam_dir)).await;
@@ -284,13 +284,17 @@ fn demo_ready(p: S<'_>, name: String) { if let Some(tx) = p.demo_ready.lock().un
 fn steam_status_of(p: &Pulse) -> Value {
     let st = p.store.lock().unwrap().data.clone();
     let sp = p.library.steam_path.lock().unwrap().clone();
+    let linked: Vec<String> = st.steam_accounts.iter().map(|a| a.steam_id.clone()).collect();
     json!({
-        "connected": st.steam.as_ref().map(|s| json!({ "steamId": s.steam_id, "persona": s.persona, "count": s.owned.len(), "error": s.error, "fetchedAt": s.fetched_at })),
-        "local": steam_account::local_accounts(sp.as_deref()),
+        "accounts": st.steam_accounts.iter().map(|s| json!({ "steamId": s.steam_id, "persona": s.persona, "count": s.owned.len(), "error": s.error, "fetchedAt": s.fetched_at, "source": s.source })).collect::<Vec<_>>(),
+        "connected": st.steam_accounts.first().map(|s| json!({ "steamId": s.steam_id, "persona": s.persona, "count": s.owned.len(), "error": s.error })),
+        "local": steam_account::local_accounts(sp.as_deref()).into_iter().filter(|a| !linked.contains(&a.steam_id)).collect::<Vec<_>>(),
         "hasApiKey": !st.settings.steam_api_key.is_empty(),
+        "steamInstalled": sp.is_some(),
     })
 }
 
+/// Relie (ou rafraîchit) un compte Steam : lit tous ses jeux et ses heures.
 async fn connect_steam(p: &Pulse, steam_id: String, persona: Option<String>) {
     let sp = p.library.steam_path.lock().unwrap().clone();
     let name = persona.filter(|x| !x.is_empty()).or_else(|| steam_account::local_accounts(sp.as_deref()).into_iter().find(|a| a.steam_id == steam_id).map(|a| a.persona)).unwrap_or_else(|| steam_id.clone());
@@ -298,14 +302,15 @@ async fn connect_steam(p: &Pulse, steam_id: String, persona: Option<String>) {
     let r = steam_account::fetch_owned(&p.client, &steam_id, &api_key).await;
     {
         let mut s = p.store.lock().unwrap();
-        let prev = s.data.steam.clone().filter(|x| x.steam_id == steam_id);
-        s.data.steam = Some(match r {
-            Ok(owned) => SteamLink { steam_id, persona: name, owned, error: None, fetched_at: Some(pulse_core::model::now_iso()) },
-            Err(e) => SteamLink { steam_id, persona: name, owned: prev.as_ref().map(|x| x.owned.clone()).unwrap_or_default(), error: Some(e), fetched_at: prev.and_then(|x| x.fetched_at) },
-        });
+        let prev = s.data.steam_accounts.iter().find(|x| x.steam_id == steam_id).cloned();
+        let link = match r {
+            Ok((owned, source)) => SteamLink { steam_id: steam_id.clone(), persona: name, owned, error: None, fetched_at: Some(pulse_core::model::now_iso()), source: Some(source.into()) },
+            Err(e) => SteamLink { steam_id: steam_id.clone(), persona: name, owned: prev.as_ref().map(|x| x.owned.clone()).unwrap_or_default(), error: Some(e), fetched_at: prev.as_ref().and_then(|x| x.fetched_at.clone()), source: prev.and_then(|x| x.source) },
+        };
+        match s.data.steam_accounts.iter_mut().find(|x| x.steam_id == steam_id) { Some(x) => *x = link, None => s.data.steam_accounts.push(link) }
         s.save();
     }
-    p.library.rebuild();
+    p.library.scan().await;
     p.update.notify_one();
 }
 
@@ -319,17 +324,44 @@ async fn steam_connect(p: S<'_>, steam_id: String, persona: Option<String>) -> R
 }
 
 #[tauri::command]
-fn steam_disconnect(p: S<'_>) -> Value {
-    { let mut s = p.store.lock().unwrap(); s.data.steam = None; s.save(); }
-    p.library.rebuild();
+async fn steam_disconnect(p: S<'_>, steam_id: Option<String>) -> Result<Value, String> {
+    {
+        let mut s = p.store.lock().unwrap();
+        match steam_id { Some(id) => s.data.steam_accounts.retain(|a| a.steam_id != id), None => s.data.steam_accounts.clear() }
+        s.save();
+    }
+    p.library.scan().await;
     p.update.notify_one();
-    steam_status_of(&p)
+    Ok(steam_status_of(&p))
 }
 
 #[tauri::command]
 async fn steam_api_key(p: S<'_>, key: String) -> Result<Value, String> {
-    let current = { let mut s = p.store.lock().unwrap(); s.data.settings.steam_api_key = key.trim().to_string(); s.save(); s.data.steam.clone() };
-    if let Some(c) = current { connect_steam(&p, c.steam_id, Some(c.persona)).await; }
+    let accounts = { let mut s = p.store.lock().unwrap(); s.data.settings.steam_api_key = key.trim().to_string(); s.save(); s.data.steam_accounts.clone() };
+    for a in accounts { connect_steam(&p, a.steam_id, Some(a.persona)).await; }
+    Ok(steam_status_of(&p))
+}
+
+/// Clé Steam en un clic : ouvre la page officielle, remplit le formulaire (domaine « localhost »,
+/// conditions cochées) ; dès que Steam affiche la clé, Pulse la récupère et ferme la fenêtre.
+#[tauri::command]
+async fn steam_key_wizard(p: S<'_>) -> Result<Value, String> {
+    let url = url::Url::parse("https://steamcommunity.com/dev/apikey").map_err(err)?;
+    if let Some(w) = p.app.get_webview_window("steam-key") { let _ = w.destroy(); }
+    let w = WebviewWindowBuilder::new(&p.app, "steam-key", WebviewUrl::External(url)).title("Clé Steam — connecte-toi puis clique sur « Register »").inner_size(900.0, 780.0).center().build().map_err(err)?;
+    const JS: &str = r#"(function(){try{var d=document.getElementById('domain');if(d&&!d.value){d.value='localhost';}var a=document.getElementById('agreeToTerms');if(a&&!a.checked){a.checked=true;}var m=(document.body&&document.body.innerText||'').match(/Key:\s*([0-9A-F]{32})/);if(m){document.title='PULSEKEY:'+m[1];}}catch(e){}})();"#;
+    let mut key = None;
+    for _ in 0..600 {
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let Some(w) = p.app.get_webview_window("steam-key") else { break };
+        let _ = w.eval(JS);
+        if let Ok(t) = w.title() { if let Some(k) = t.strip_prefix("PULSEKEY:") { key = Some(k.trim().to_string()); break; } }
+    }
+    let _ = w.destroy();
+    if let Some(k) = key {
+        let accounts = { let mut s = p.store.lock().unwrap(); s.data.settings.steam_api_key = k; s.save(); s.data.steam_accounts.clone() };
+        for a in accounts { connect_steam(&p, a.steam_id, Some(a.persona)).await; }
+    }
     Ok(steam_status_of(&p))
 }
 
@@ -364,6 +396,117 @@ async fn steam_login(p: S<'_>) -> Result<Value, String> {
         if let Some(id) = steam_account::verify_openid(&p.client, &returned).await { connect_steam(&p, id, None).await; }
     }
     Ok(steam_status_of(&p))
+}
+
+// ---------- magasin, amis, scan, icônes ----------
+
+#[tauri::command]
+async fn store_featured(p: S<'_>) -> Result<Value, String> {
+    let rows = pulse_core::steamweb::featured(&p.client).await?;
+    Ok(json!(rows.into_iter().map(|(label, items)| json!({ "label": label, "items": items })).collect::<Vec<_>>()))
+}
+
+#[tauri::command]
+async fn store_search(p: S<'_>, term: String) -> Result<Value, String> {
+    Ok(json!(pulse_core::steamweb::search(&p.client, &term).await?))
+}
+
+#[tauri::command]
+async fn store_details(p: S<'_>, app_id: String) -> Result<Value, String> {
+    Ok(json!(p.details.for_app(&app_id).await.unwrap_or_default()))
+}
+
+#[tauri::command]
+async fn friends_list(p: S<'_>) -> Result<Value, String> {
+    let (accounts, key) = { let s = p.store.lock().unwrap(); (s.data.steam_accounts.clone(), s.data.settings.steam_api_key.clone()) };
+    let Some(me) = accounts.first() else { return Ok(json!({ "friends": [], "error": "no_account" })) };
+    match pulse_core::steamweb::friends(&p.client, &me.steam_id, &key).await {
+        Ok(f) => Ok(json!({ "friends": f, "error": null })),
+        Err(e) => Ok(json!({ "friends": [], "error": e })),
+    }
+}
+
+/// Jeux en commun avec un ami (ceux qu'il a, et que j'ai aussi), du plus joué par lui au moins joué.
+#[tauri::command]
+async fn friend_common(p: S<'_>, steam_id: String) -> Result<Value, String> {
+    let (mine, key): (std::collections::HashSet<String>, String) = { let s = p.store.lock().unwrap(); (s.data.steam_accounts.iter().flat_map(|a| a.owned.iter().map(|o| o.id.clone())).collect(), s.data.settings.steam_api_key.clone()) };
+    match steam_account::fetch_owned(&p.client, &steam_id, &key).await {
+        Ok((mut games, _)) => {
+            games.retain(|g| mine.contains(&g.id));
+            games.sort_by(|a, b| b.minutes.cmp(&a.minutes));
+            Ok(json!({ "games": games.into_iter().take(12).map(|g| json!({ "appId": g.id, "name": g.name, "minutes": g.minutes })).collect::<Vec<_>>(), "error": null }))
+        }
+        Err(e) => Ok(json!({ "games": [], "error": e })),
+    }
+}
+
+/// Actions Steam autorisées depuis l'interface : discuter, rejoindre une partie, voir un profil ou un jeu.
+#[tauri::command]
+fn steam_open(uri: String) -> bool {
+    let ok = ["steam://friends/message/", "steam://friends/joingame/", "steam://url/SteamIDPage/", "steam://store/", "steam://open/friends"].iter().any(|p| uri.starts_with(p));
+    if ok { let _ = open::that_detached(uri); }
+    ok
+}
+
+#[tauri::command]
+fn disk_status(p: S<'_>) -> Value {
+    let (running, at, steam_libs, epic, gog) = p.library.disk_status();
+    json!({ "running": running, "at": at, "steamLibraries": steam_libs, "epic": epic, "gog": gog, "enabled": p.store.lock().unwrap().data.full_scan() })
+}
+
+#[tauri::command]
+async fn disk_scan(p: S<'_>) -> Result<Value, String> {
+    p.library.scan_disks().await;
+    p.update.notify_one();
+    Ok(disk_status(p))
+}
+
+#[tauri::command]
+fn disk_scan_enable(p: S<'_>, on: bool) -> Value {
+    { let mut s = p.store.lock().unwrap(); s.data.full_scan = Some(on); s.save(); }
+    disk_status(p)
+}
+
+/// Icône officielle de chaque launcher, tirée du programme installé sur ce PC (pas redessinée).
+#[tauri::command]
+async fn platform_icons(p: S<'_>) -> Result<Value, String> {
+    let dir = p.data_dir.join("art").join("_platforms");
+    let _ = fs::create_dir_all(&dir);
+    let sp = p.library.steam_path.lock().unwrap().clone();
+    let pf86 = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
+    let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+    let ubi = pulse_core::registry::value("HKLM", r"SOFTWARE\WOW6432Node\Ubisoft\Launcher", "InstallDir");
+    let candidates: Vec<(&str, Vec<PathBuf>)> = vec![
+        ("steam", sp.iter().map(|s| s.join("steam.exe")).collect()),
+        ("epic", vec![PathBuf::from(&pf86).join(r"Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"), PathBuf::from(&pf).join(r"Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe")]),
+        ("ubisoft", ubi.iter().map(|u| PathBuf::from(u).join("UbisoftConnect.exe")).chain([PathBuf::from(&pf86).join(r"Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe")]).collect()),
+        ("ea", vec![PathBuf::from(&pf).join(r"Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe")]),
+        ("gog", vec![PathBuf::from(&pf86).join(r"GOG Galaxy\GalaxyClient.exe")]),
+        ("battlenet", vec![PathBuf::from(&pf86).join(r"Battle.net\Battle.net Launcher.exe"), PathBuf::from(&pf86).join(r"Battle.net\Battle.net.exe")]),
+        ("rockstar", vec![PathBuf::from(&pf).join(r"Rockstar Games\Launcher\Launcher.exe")]),
+        ("riot", vec![PathBuf::from(r"C:\Riot Games\Riot Client\RiotClientServices.exe")]),
+    ];
+    let mut out = serde_json::Map::new();
+    for (name, paths) in candidates {
+        let png = dir.join(format!("{name}.png"));
+        if !png.exists() {
+            if let Some(exe) = paths.into_iter().find(|x| x.exists()) {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let script = format!("Add-Type -AssemblyName System.Drawing; $i=[System.Drawing.Icon]::ExtractAssociatedIcon('{}'); if($i){{ $i.ToBitmap().Save('{}', [System.Drawing.Imaging.ImageFormat]::Png) }}", exe.display().to_string().replace('\'', "''"), png.display().to_string().replace('\'', "''"));
+                    let _ = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).creation_flags(0x0800_0000).status();
+                }
+                #[cfg(not(windows))]
+                let _ = exe;
+            }
+        }
+        if png.exists() {
+            let base = if cfg!(windows) { "http://pulse-art.localhost/img/" } else { "pulse-art://localhost/img/" };
+            out.insert(name.into(), json!(format!("{base}_platforms/{name}.png")));
+        }
+    }
+    Ok(Value::Object(out))
 }
 
 // ---------- mises à jour ----------
@@ -558,9 +701,10 @@ pub fn run() {
                     p.library.scan().await;
                     p.library.missing_art();
                     let sp = p.library.steam_path.lock().unwrap().clone();
-                    let acc = p.store.lock().unwrap().data.steam.clone().map(|s| (s.steam_id, Some(s.persona)))
-                        .or_else(|| steam_account::local_accounts(sp.as_deref()).into_iter().next().map(|a| (a.steam_id, Some(a.persona))));
-                    if let Some((id, persona)) = acc { connect_steam(&p, id, persona).await; p.library.resolve_titles().await; }
+                    let mut accs: Vec<(String, Option<String>)> = p.store.lock().unwrap().data.steam_accounts.iter().map(|s| (s.steam_id.clone(), Some(s.persona.clone()))).collect();
+                    if accs.is_empty() { accs = steam_account::local_accounts(sp.as_deref()).into_iter().take(1).map(|a| (a.steam_id, Some(a.persona))).collect(); }
+                    for (id, persona) in accs { connect_steam(&p, id, persona).await; }
+                    p.library.resolve_titles().await;
                 });
             }
             Ok(())
@@ -568,7 +712,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win, update_check, update_install
+            steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win, update_check, update_install, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

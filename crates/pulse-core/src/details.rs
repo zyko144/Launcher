@@ -29,6 +29,14 @@ pub struct GameDetails {
     pub screenshots: Vec<String>,
     pub website: Option<String>,
     pub store_url: String,
+    #[serde(default)]
+    pub price: Option<String>,
+    #[serde(default)]
+    pub coming_soon: bool,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub header: Option<String>,
 }
 
 pub struct Details { pub dir: PathBuf, pub client: reqwest::Client, pub artwork: Arc<Artwork> }
@@ -56,6 +64,9 @@ impl Details {
     async fn json(&self, url: String) -> Option<Value> {
         self.client.get(url).header("User-Agent", "Pulse/0.5").header("Accept-Language", "fr-FR,fr;q=0.9").send().await.ok()?.json().await.ok()
     }
+
+    /// Fiche d'un jeu du magasin Steam par son numéro (pour le magasin dans Pulse).
+    pub async fn for_app(&self, app_id: &str) -> Option<GameDetails> { self.load(app_id).await }
 
     async fn load(&self, app_id: &str) -> Option<GameDetails> {
         let (info, rev) = tokio::join!(
@@ -88,6 +99,10 @@ impl Details {
             screenshots: d.get("screenshots").and_then(|a| a.as_array()).map(|a| a.iter().take(10).filter_map(|x| x.get("path_full").and_then(|p| p.as_str()).map(String::from)).collect()).unwrap_or_default(),
             website: d.get("website").and_then(|v| v.as_str()).map(String::from),
             store_url: format!("https://store.steampowered.com/app/{app_id}"),
+            price: if d.get("is_free").and_then(|v| v.as_bool()) == Some(true) { Some("Gratuit".into()) } else { d.pointer("/price_overview/final_formatted").and_then(|v| v.as_str()).map(String::from) },
+            coming_soon: d.pointer("/release_date/coming_soon").and_then(|v| v.as_bool()).unwrap_or(false),
+            name: d.get("name").and_then(|v| v.as_str()).map(String::from),
+            header: d.get("header_image").and_then(|v| v.as_str()).map(String::from),
         })
     }
 }

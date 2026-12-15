@@ -19,8 +19,18 @@ fn launches(ns: &str, item: &str, app: &str) -> (Option<Launch>, Option<Launch>)
     )
 }
 
+fn parse_json(text: &str) -> Option<Value> { serde_json::from_str(text.trim_start_matches('\u{feff}')).ok() }
+
+/// Dossier de données du launcher Epic (registre, sinon emplacement par défaut).
+pub fn data_dir() -> std::path::PathBuf {
+    crate::registry::value("HKLM", r"SOFTWARE\WOW6432Node\Epic Games\EpicGamesLauncher", "AppDataPath")
+        .map(|p| std::path::PathBuf::from(p.trim_end_matches('\\')))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| Path::new(DATA).to_path_buf())
+}
+
 pub fn read_manifest(json: &str) -> Option<Game> {
-    let m: Value = serde_json::from_str(json).ok()?;
+    let m: Value = parse_json(json)?;
     let app = s(&m, "AppName")?;
     let title = s(&m, "DisplayName")?;
     if let Some(main) = s(&m, "MainGameAppName") { if !main.eq_ignore_ascii_case(&app) { return None; } }
@@ -54,11 +64,12 @@ pub fn images(key_images: Option<&Value>) -> RemoteArt {
 pub fn read_catalog(data: &Path) -> Vec<Value> {
     let Ok(raw) = fs::read_to_string(data.join("Catalog").join("catcache.bin")) else { return vec![] };
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(raw.trim()) else { return vec![] };
-    serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()
+    parse_json(&String::from_utf8_lossy(&bytes)).and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
 
-pub fn scan(data_dir: Option<&Path>) -> Vec<Game> {
-    let data = data_dir.map(|p| p.to_path_buf()).unwrap_or_else(|| Path::new(DATA).to_path_buf());
+/// egstore : dossiers de jeux Epic trouvés sur les disques (chaque jeu a un dossier .egstore avec un .mancpn).
+pub fn scan(data_over: Option<&Path>, egstore: &[std::path::PathBuf]) -> Vec<Game> {
+    let data = data_over.map(|p| p.to_path_buf()).unwrap_or_else(data_dir);
     let mut games: BTreeMap<String, Game> = BTreeMap::new();
     if let Ok(rd) = fs::read_dir(data.join("Manifests")) {
         for f in rd.flatten() {
@@ -66,7 +77,37 @@ pub fn scan(data_dir: Option<&Path>) -> Vec<Game> {
             if let Some(g) = fs::read_to_string(f.path()).ok().and_then(|t| read_manifest(&t)) { games.insert(g.store_id.to_lowercase(), g); }
         }
     }
-    for it in read_catalog(&data) {
+    let catalog = read_catalog(&data);
+    let title_of = |item: &str| catalog.iter().find(|c| s(c, "id").as_deref() == Some(item)).and_then(|c| s(c, "title"));
+    // Jeux installés listés par le launcher (LauncherInstalled.dat), au cas où un manifest manque.
+    let installed_dat = data.parent().and_then(|p| p.parent()).map(|p| p.join("UnrealEngineLauncher").join("LauncherInstalled.dat")).unwrap_or_default();
+    let mut extra: Vec<(String, String, String, String)> = vec![]; // (app, namespace, item, dossier)
+    if let Some(v) = fs::read_to_string(&installed_dat).ok().and_then(|t| parse_json(&t)) {
+        for it in v.get("InstallationList").and_then(|l| l.as_array()).cloned().unwrap_or_default() {
+            if let (Some(app), Some(loc)) = (s(&it, "AppName"), s(&it, "InstallLocation")) {
+                extra.push((app, s(&it, "NamespaceId").unwrap_or_default(), s(&it, "ItemId").unwrap_or_default(), loc));
+            }
+        }
+    }
+    for dir in egstore {
+        let Ok(rd) = fs::read_dir(dir.join(".egstore")) else { continue };
+        for f in rd.flatten() {
+            if !f.file_name().to_string_lossy().to_lowercase().ends_with(".mancpn") { continue; }
+            if let Some(v) = fs::read_to_string(f.path()).ok().and_then(|t| parse_json(&t)) {
+                if let Some(app) = s(&v, "AppName") { extra.push((app, s(&v, "CatalogNamespace").unwrap_or_default(), s(&v, "CatalogItemId").unwrap_or_default(), dir.to_string_lossy().into_owned())); }
+            }
+        }
+    }
+    for (app, ns, item, loc) in extra {
+        if games.contains_key(&app.to_lowercase()) || app.to_lowercase().starts_with("ue_") { continue; }
+        let title = title_of(&item).unwrap_or_else(|| Path::new(&loc).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(app.clone()));
+        let (l, i) = launches(&ns, &item, &app);
+        games.insert(app.to_lowercase(), Game {
+            key: format!("epic:{app}"), platform: "epic".into(), store_id: app, catalog_item_id: if item.is_empty() { None } else { Some(item) },
+            title: Some(title), installed: Path::new(&loc).exists(), install_dir: Some(loc), launch: l, install: i, ..Default::default()
+        });
+    }
+    for it in catalog {
         let Some(title) = s(&it, "title") else { continue };
         if it.get("mainGameItem").map(|v| !v.is_null()).unwrap_or(false) { continue; }
         let cats: Vec<String> = it.get("categories").and_then(|c| c.as_array()).map(|a| a.iter().filter_map(|c| s(c, "path")).collect()).unwrap_or_default();

@@ -3,11 +3,13 @@ import { motion } from 'framer-motion';
 import { Icon } from './Icons.jsx';
 import { GameArt } from './GameArt.jsx';
 import { platformName, playtime } from '../format.js';
+import { api } from '../api.js';
 
 const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // Ctrl+K : chercher un jeu ou une page. Entrée ouvre, Ctrl+Entrée lance.
-export function Palette({ games, onClose, onOpenGame, onPlay, go, initial = '' }) {
+export function Palette({ games, onClose, onOpenGame, onPlay, go, onStore, initial = '' }) {
+  const [store, setStore] = useState([]);
   const [q, setQ] = useState(initial);
   const [sel, setSel] = useState(0);
   const input = useRef(null);
@@ -18,15 +20,26 @@ export function Palette({ games, onClose, onOpenGame, onPlay, go, initial = '' }
     const pages = [
       { id: 'home', label: 'Accueil', icon: 'home' },
       { id: 'library', label: 'Bibliothèque', icon: 'grid' },
+      { id: 'store', label: 'Magasin', icon: 'store' },
+      { id: 'friends', label: 'Amis', icon: 'users' },
       { id: 'settings', label: 'Réglages', icon: 'settings' },
     ].filter((p) => !t || fold(p.label).includes(t));
-    return [...gs.map((g) => ({ type: 'game', g })), ...pages.map((p) => ({ type: 'page', p }))];
-  }, [q, games]);
+    const mineIds = new Set(gs.map((g) => g.key));
+    const st = store.filter((s) => !mineIds.has(`steam:${s.appId}`));
+    return [...gs.map((g) => ({ type: 'game', g })), ...st.map((s) => ({ type: 'store', s })), ...pages.map((p) => ({ type: 'page', p }))];
+  }, [q, games, store]);
   useEffect(() => setSel(0), [q]);
+  // Tout le magasin Steam, en plus de la bibliothèque.
+  useEffect(() => {
+    if (!api.storeSearch || q.trim().length < 2) { setStore([]); return; }
+    const t = setTimeout(() => api.storeSearch(q.trim()).then((r) => setStore((r || []).slice(0, 6))).catch(() => setStore([])), 280);
+    return () => clearTimeout(t);
+  }, [q]);
   const run = (it, play) => {
     if (!it) return;
     onClose();
     if (it.type === 'game') (play && it.g.installed ? onPlay(it.g) : onOpenGame(it.g));
+    else if (it.type === 'store') onStore(it.s);
     else go(it.p.id);
   };
   const onKey = (e) => {
@@ -47,18 +60,19 @@ export function Palette({ games, onClose, onOpenGame, onPlay, go, initial = '' }
         <div className="palette-list">
           {items.length === 0 && <div className="empty" style={{ padding: 30 }}>Aucun résultat</div>}
           {items.map((it, i) => {
-            const head = it.type !== lastType ? <div className="p-sec">{it.type === 'game' ? 'Jeux' : 'Pages'}</div> : null;
+            const head = it.type !== lastType ? <div className="p-sec">{it.type === 'game' ? 'Ma bibliothèque' : it.type === 'store' ? 'Magasin Steam' : 'Pages'}</div> : null;
             lastType = it.type;
             return (
-              <div key={it.type === 'game' ? it.g.key : it.p.id}>
+              <div key={it.type === 'game' ? it.g.key : it.type === 'store' ? `s${it.s.appId}` : it.p.id}>
                 {head}
                 <div className={`p-item ${i === sel ? 'on' : ''}`} onMouseEnter={() => setSel(i)} onClick={() => run(it)}>
-                  {it.type === 'game'
-                    ? <div className="p-thumb"><GameArt game={it.g} kind="cover" fontSize={7} /></div>
+                  {it.type === 'game' ? <div className="p-thumb"><GameArt game={it.g} kind="cover" fontSize={7} /></div>
+                    : it.type === 'store' ? <div className="p-thumb wide">{it.s.image && <img src={it.s.image} alt="" />}</div>
                     : <div className="p-icon"><Icon name={it.p.icon} size={17} /></div>}
                   <div>
-                    <b>{it.type === 'game' ? it.g.title : it.p.label}</b>
+                    <b>{it.type === 'game' ? it.g.title : it.type === 'store' ? it.s.name : it.p.label}</b>
                     {it.type === 'game' && <small>{platformName(it.g.platform)} · {it.g.installed ? playtime(it.g.playtime) : 'non installé'}</small>}
+                    {it.type === 'store' && <small>Magasin Steam · {it.s.price || 'bientôt'}</small>}
                   </div>
                   {i === sel && <span className="p-hint">{it.type === 'game' && it.g.installed ? 'Entrée ouvrir · Ctrl+Entrée jouer' : 'Entrée'}</span>}
                 </div>

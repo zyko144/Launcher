@@ -137,7 +137,9 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
               {game.playtime > 0 && <span className="chip"><b>{playtime(game.playtime)}</b>de jeu</span>}
               {game.lastPlayed && <span className="chip">Dernière session <b>{relative(game.lastPlayed)}</b></span>}
               {d && d.reviews && <span className={`chip tone-${tone(d.reviews.pct)}`}><Stars pct={d.reviews.pct} size={13} /><b>{(d.reviews.pct / 20).toFixed(1).replace('.', ',')}</b></span>}
-              {game.owned === false && <span className="chip warn-chip">{game.installed ? 'Sur un autre compte Steam' : 'Pas dans ta bibliothèque Steam'}</span>}
+              {game.otherAccount && <span className="chip warn-chip">Compte Steam : {game.account || 'autre compte'}</span>}
+              {!game.otherAccount && game.account && game.platform === 'steam' && <span className="chip">Compte Steam : <b>{game.account}</b></span>}
+              {game.owned === false && <span className="chip warn-chip">Pas dans ta bibliothèque Steam</span>}
             </div>
             <div className="hero-actions">
               <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} onBuy={() => onBuy(game, d)} />

@@ -57,6 +57,7 @@ pub fn read_manifest(file: &Path, steamapps: &Path) -> Option<Game> {
         installed: flags & 4 != 0,
         installing: flags & 4 == 0 && flags != 0,
         install_dir: st.str("installdir").map(|d| steamapps.join("common").join(d).to_string_lossy().into_owned()),
+        owner: st.str("LastOwner").filter(|o| o.len() == 17).map(String::from),
         size_bytes: if size > 0 { Some(size) } else { None },
         last_played_store: unix_to_iso(last),
         launch: l,
@@ -65,11 +66,12 @@ pub fn read_manifest(file: &Path, steamapps: &Path) -> Option<Game> {
     })
 }
 
-/// Jeux déjà lancés par les comptes de ce PC (même désinstallés).
-pub fn played(steam: &Path) -> BTreeMap<String, (i64, u64)> {
+/// Jeux déjà lancés par les comptes donnés (dossiers userdata/<AccountID>), même désinstallés.
+pub fn played(steam: &Path, accounts: &[String]) -> BTreeMap<String, (i64, u64)> {
     let mut ids: BTreeMap<String, (i64, u64)> = BTreeMap::new();
     let Ok(users) = fs::read_dir(steam.join("userdata")) else { return ids };
     for u in users.flatten() {
+        if !accounts.iter().any(|a| a == "*" || *a == u.file_name().to_string_lossy()) { continue; }
         let Ok(text) = fs::read_to_string(u.path().join("config").join("localconfig.vdf")) else { continue };
         let root = vdf::parse(&text);
         let Some(apps) = root.path(&["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"]) else { continue };
@@ -88,11 +90,14 @@ pub fn played(steam: &Path) -> BTreeMap<String, (i64, u64)> {
 
 pub struct SteamScan { pub available: bool, pub games: Vec<Game>, pub steam_path: Option<PathBuf> }
 
-pub fn scan(over: Option<&Path>) -> SteamScan {
+/// accounts : dossiers userdata des comptes reliés (vide = le dernier compte connecté sur ce PC).
+pub fn scan(over: Option<&Path>, accounts: &[String], extra_libraries: &[PathBuf]) -> SteamScan {
     let Some(steam) = find_steam_path(over) else { return SteamScan { available: false, games: vec![], steam_path: None } };
     if !steam.join("steamapps").exists() { return SteamScan { available: false, games: vec![], steam_path: None }; }
     let mut games: BTreeMap<String, Game> = BTreeMap::new();
-    for lib in library_paths(&steam) {
+    let mut libs = library_paths(&steam);
+    for e in extra_libraries { if !libs.iter().any(|l| l.to_string_lossy().eq_ignore_ascii_case(&e.to_string_lossy())) { libs.push(e.clone()); } }
+    for lib in libs {
         let steamapps = lib.join("steamapps");
         let Ok(rd) = fs::read_dir(&steamapps) else { continue };
         for f in rd.flatten() {
@@ -101,7 +106,11 @@ pub fn scan(over: Option<&Path>) -> SteamScan {
             if let Some(g) = read_manifest(&f.path(), &steamapps) { games.insert(g.store_id.clone(), g); }
         }
     }
-    for (id, (lp, pt)) in played(&steam) {
+    let accounts: Vec<String> = if accounts.is_empty() {
+        let local: Vec<String> = crate::stores::steam_account::local_accounts(Some(&steam)).into_iter().take(1).filter_map(|a| crate::stores::steam_account::account_id(&a.steam_id)).collect();
+        if local.is_empty() { vec!["*".to_string()] } else { local }
+    } else { accounts.to_vec() };
+    for (id, (lp, pt)) in played(&steam, &accounts) {
         if let Some(g) = games.get_mut(&id) { g.playtime_store_minutes = pt; continue; }
         let (l, i) = launch(&id);
         games.insert(id.clone(), Game {

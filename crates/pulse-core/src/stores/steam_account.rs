@@ -43,21 +43,53 @@ pub fn parse_games_xml(xml: &str) -> Option<Vec<Owned>> {
     if games.is_empty() { None } else { Some(games) }
 }
 
-pub async fn fetch_owned(client: &reqwest::Client, steam_id: &str, api_key: &str) -> Result<Vec<Owned>, String> {
+/// Liste de la page « Jeux » du profil Steam (nouvelle page : JSON dans data-profile-gameslist).
+pub fn parse_games_page(html: &str) -> Option<Vec<Owned>> {
+    let start = html.find("data-profile-gameslist=\"")? + "data-profile-gameslist=\"".len();
+    let end = start + html[start..].find('"')?;
+    let raw = html[start..end].replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'").replace("&amp;", "&");
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let list = v.get("rgGames")?.as_array()?;
+    Some(list.iter().filter_map(|g| Some(Owned {
+        id: g.get("appid")?.as_u64()?.to_string(),
+        name: g.get("name")?.as_str()?.to_string(),
+        minutes: g.get("playtime_forever").and_then(|m| m.as_u64()).unwrap_or(0),
+    })).collect())
+}
+
+/// Tous les jeux d'un compte : clé API (si réglée), sinon page publique du profil, sinon ancien format XML.
+/// Renvoie (jeux, source) ou une erreur courte : « private », « network ».
+pub async fn fetch_owned(client: &reqwest::Client, steam_id: &str, api_key: &str) -> Result<(Vec<Owned>, &'static str), String> {
     if !api_key.is_empty() {
-        let url = format!("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key={}&steamid={steam_id}&include_appinfo=1&include_played_free_games=1&format=json", urlencoding::encode(api_key));
+        let url = format!("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key={}&steamid={steam_id}&include_appinfo=1&include_played_free_games=1&skip_unvetted_apps=0&format=json", urlencoding::encode(api_key));
         if let Ok(r) = client.get(url).send().await {
             if let Ok(v) = r.json::<serde_json::Value>().await {
                 if let Some(list) = v.pointer("/response/games").and_then(|g| g.as_array()) {
-                    return Ok(list.iter().filter_map(|g| Some(Owned { id: g.get("appid")?.as_u64()?.to_string(), name: g.get("name")?.as_str()?.to_string(), minutes: g.get("playtime_forever").and_then(|m| m.as_u64()).unwrap_or(0) })).collect());
+                    let games: Vec<Owned> = list.iter().filter_map(|g| Some(Owned { id: g.get("appid")?.as_u64()?.to_string(), name: g.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string(), minutes: g.get("playtime_forever").and_then(|m| m.as_u64()).unwrap_or(0) })).collect();
+                    if !games.is_empty() { return Ok((games, "api")); }
                 }
             }
         }
     }
-    let r = client.get(format!("https://steamcommunity.com/profiles/{steam_id}/games?tab=all&xml=1&l=english")).send().await.map_err(|e| e.to_string())?;
-    if !r.status().is_success() { return Err(format!("Steam a répondu {}", r.status().as_u16())); }
-    let text = r.text().await.map_err(|e| e.to_string())?;
-    parse_games_xml(&text).ok_or_else(|| "private".into())
+    let mut network_ok = false;
+    if let Ok(r) = client.get(format!("https://steamcommunity.com/profiles/{steam_id}/games/?tab=all&l=english")).header("Cookie", "birthtime=568022401; mature_content=1; Steam_Language=english").send().await {
+        network_ok = true;
+        if let Ok(html) = r.text().await {
+            if let Some(g) = parse_games_page(&html) { if !g.is_empty() { return Ok((g, "profil")); } }
+        }
+    }
+    if let Ok(r) = client.get(format!("https://steamcommunity.com/profiles/{steam_id}/games?tab=all&xml=1&l=english")).send().await {
+        network_ok = true;
+        if let Ok(text) = r.text().await {
+            if let Some(g) = parse_games_xml(&text) { return Ok((g, "profil")); }
+        }
+    }
+    Err(if network_ok { "private".into() } else { "network".into() })
+}
+
+/// Identifiant de dossier userdata d'un compte (SteamID64 → AccountID).
+pub fn account_id(steam_id: &str) -> Option<String> {
+    steam_id.parse::<u64>().ok().and_then(|v| v.checked_sub(76561197960265728)).map(|v| v.to_string())
 }
 
 pub const RETURN: &str = "https://pulse.invalid/steam-login";
@@ -92,5 +124,8 @@ mod tests {
         let xml = "<gamesList><games><game><appID>570</appID><name><![CDATA[Dota 2]]></name><hoursOnRecord>1,204.5</hoursOnRecord></game></games></gamesList>";
         assert_eq!(parse_games_xml(xml), Some(vec![Owned { id: "570".into(), name: "Dota 2".into(), minutes: 72270 }]));
         assert_eq!(parse_games_xml("<response><error>private</error></response>"), None);
+        let html = r#"<template id="gameslist_config" data-profile-gameslist="{&quot;rgGames&quot;:[{&quot;appid&quot;:4000,&quot;name&quot;:&quot;Garry&#39;s Mod&quot;,&quot;playtime_forever&quot;:600}]}"></template>"#;
+        assert_eq!(parse_games_page(html), Some(vec![Owned { id: "4000".into(), name: "Garry's Mod".into(), minutes: 600 }]));
+        assert_eq!(account_id("76561198000000000").as_deref(), Some("39734272"));
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "pulse"
-version = "0.6.1"
+version = "0.7.0"
 description = "Pulse — un launcher pour tous tes jeux PC"
 authors = ["Ath"]
 edition = "2021"

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Icon } from './Icons.jsx';
 import { LogoMark } from './Logo.jsx';
 import { api } from '../api.js';
+import { FriendAvatar } from '../pages/Friends.jsx';
 
 export function Avatar({ profile, size = 36 }) {
   const name = (profile && profile.username) || 'Invité';
@@ -14,7 +15,8 @@ export function Avatar({ profile, size = 36 }) {
   );
 }
 
-export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing, solid, update, downloads }) {
+export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing, solid, update, downloads, friends, onFriends }) {
+  const online = (friends || []).filter((f) => f.state !== 'offline').sort((a, b) => (a.state === 'ingame' ? -1 : 0) - (b.state === 'ingame' ? -1 : 0));
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -37,6 +39,13 @@ export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings
           <motion.button className="update-pill" onClick={update.onClick} disabled={update.busy} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }}>
             <Icon name={update.busy ? 'loader' : 'download'} size={15} className={update.busy ? 'spin' : ''} />{update.busy ? 'Mise à jour…' : 'Mise à jour'}
           </motion.button>
+        )}
+        {friends && (
+          <button className="friends-pill glass" onClick={onFriends} aria-label="Amis">
+            <span className="f-stack">{online.slice(0, 4).map((f) => <FriendAvatar key={f.steamId} f={f} size={26} />)}</span>
+            <Icon name="users" size={16} />
+            <b>{online.length}</b>
+          </button>
         )}
         <button className="avatar-btn" onClick={() => setOpen((o) => !o)} aria-label="Mon compte" aria-expanded={open}>
           <Avatar profile={profile} size={38} />
@@ -73,10 +82,12 @@ export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings
 const NAV = [
   { id: 'home', icon: 'home', label: 'Accueil' },
   { id: 'library', icon: 'grid', label: 'Bibliothèque' },
+  { id: 'store', icon: 'store', label: 'Magasin' },
+  { id: 'friends', icon: 'users', label: 'Amis' },
 ];
 
 export function Rail({ page, go }) {
-  const active = page === 'game' ? 'library' : page;
+  const active = page === 'game' ? 'library' : page === 'storegame' ? 'store' : page;
   const btn = (n) => (
     <button key={n.id} className={`rail-btn ${active === n.id ? 'active' : ''}`} onClick={() => go(n.id)} aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
       {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
