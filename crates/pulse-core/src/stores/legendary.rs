@@ -212,10 +212,34 @@ impl Legendary {
         Err(error.or_else(|| last_err.map(|l| format!("other:{l}"))).unwrap_or_else(|| "stopped".into()))
     }
 
-    pub async fn launch(&self, app: &str) -> Result<(), String> {
+    /// Lance le jeu ; Legendary démarre le jeu puis se ferme. Tout est noté dans le journal ;
+    /// en cas d'échec, renvoie la dernière ligne d'erreur de Legendary.
+    pub async fn launch(&self, app: &str, log: &Path) -> Result<(), String> {
+        use std::io::Write;
+        if let Some(d) = log.parent() { let _ = std::fs::create_dir_all(d); }
+        let mut logf = std::fs::OpenOptions::new().create(true).append(true).open(log).ok();
+        if let Some(f) = logf.as_mut() { let _ = writeln!(f, "\n=== {} launch {app}", crate::model::now_iso()); }
         let mut c = self.command(&["launch", app, "--skip-version-check"]);
-        c.stdout(Stdio::null()).stderr(Stdio::null());
-        c.spawn().map(|_| ()).map_err(|e| e.to_string())
+        c.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let out = tokio::time::timeout(std::time::Duration::from_secs(90), c.output()).await;
+        let out = match out { Ok(Ok(o)) => o, Ok(Err(e)) => return Err(e.to_string()), Err(_) => { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "(toujours en cours après 90 s)"); } return Ok(()); } };
+        let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        if let Some(f) = logf.as_mut() { let _ = writeln!(f, "{}\n=== fin : {:?}", text.trim(), out.status); }
+        if out.status.success() { return Ok(()); }
+        let last = text.lines().rev().find(|l| { let u = l.to_uppercase(); u.contains("ERROR") || u.contains("CRITICAL") || u.contains("FATAL") }).map(|l| l.rsplit("] ").next().unwrap_or(l).trim().to_string());
+        Err(last.unwrap_or_else(|| format!("code {:?}", out.status.code())))
+    }
+
+    /// Prérequis d'un jeu installé (ex. Easy Anti-Cheat) : (exécutable, arguments) s'il faut l'installer.
+    pub fn prereq(&self, app: &str) -> Option<(PathBuf, String, Vec<String>)> {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(self.config.join("installed.json")).ok()?).ok()?;
+        let g = v.get(app)?;
+        let pi = g.get("prereq_info")?;
+        if pi.get("installed").and_then(|x| x.as_bool()).unwrap_or(false) { return None; }
+        let path = pi.get("path")?.as_str()?;
+        let dir = g.get("install_path")?.as_str()?;
+        let ids: Vec<String> = pi.get("ids").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|i| i.as_str().map(String::from)).collect()).unwrap_or_default();
+        Some((PathBuf::from(dir).join(path), pi.get("args").and_then(|x| x.as_str()).unwrap_or("").to_string(), ids))
     }
 
     /// Arrête un téléchargement (avec les processus qu'il a lancés). Il reprendra où il en était.

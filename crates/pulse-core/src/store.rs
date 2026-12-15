@@ -51,6 +51,8 @@ pub struct StoreData {
     pub epic_folder: Option<String>,
     /// Téléchargements Epic pas finis (jeu → dossier) : repris au lancement de Pulse.
     pub epic_pending: BTreeMap<String, String>,
+    /// Prérequis Epic déjà installés (Easy Anti-Cheat…).
+    pub epic_prereqs: std::collections::BTreeSet<String>,
     /// Boutique choisie pour lancer un jeu présent sur plusieurs boutiques : titre réduit → clé du jeu.
     pub preferred: BTreeMap<String, String>,
 }

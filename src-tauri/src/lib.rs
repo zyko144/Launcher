@@ -84,7 +84,13 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
         if std::mem::take(&mut *p.paused.lock().unwrap()) { pulse_core::launcher::set_suspended("steam.exe", false); }
         if g.launch.as_ref().map(|l| l.kind == "legendary").unwrap_or(false) {
             let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "launching" }));
-            p.legendary.launch(&g.store_id).await.map_err(|_| "Le jeu ne s'est pas lancé.".to_string())?;
+            epic_prereqs(&p, &g).await;
+            let log = p.data_dir.join("logs").join("epic-launch.log");
+            if let Err(e) = p.legendary.launch(&g.store_id, &log).await {
+                log_to(&p.data_dir, &format!("epic launch {} : {e}", g.store_id));
+                let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" }));
+                return Err(format!("Le jeu ne s'est pas lancé : {e}"));
+            }
             p.runner.track(g.clone());
         } else {
             if g.platform == "steam" && g.installed { ensure_steam_owner(&p, &g).await?; }
@@ -578,6 +584,37 @@ fn epic_status(p: S<'_>) -> Value { epic_status_of(&p) }
 fn epic_status_of(p: &Pulse) -> Value {
     let s = p.store.lock().unwrap().data.clone();
     json!({ "account": s.epic_account, "folder": s.epic_folder, "ready": p.legendary.available() })
+}
+
+/// Prérequis d'un jeu Epic (Easy Anti-Cheat…) : installés une fois avant le premier lancement.
+/// Windows demande l'autorisation administrateur une seule fois pour ça.
+async fn epic_prereqs(p: &Pulse, g: &Game) {
+    let Some((exe, args, ids)) = p.legendary.prereq(&g.store_id) else { return };
+    let _ = &args;
+    let done_key = format!("prereq:{}", g.store_id);
+    if p.store.lock().unwrap().data.epic_prereqs.contains(&done_key) { return; }
+    // Easy Anti-Cheat déjà présent sur le PC (par Steam ou Epic) : rien à faire.
+    if ids.iter().any(|i| i == "EAC_Service") && service_exists("EasyAntiCheat_EOS") { mark_prereq(p, &done_key); return; }
+    if !exe.exists() { return; }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let ps = format!("Start-Process -FilePath '{}' -ArgumentList '{}' -Verb RunAs -Wait", exe.display().to_string().replace('\'', "''"), args.replace('\'', "''"));
+        let _ = tokio::process::Command::new("powershell").args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]).creation_flags(0x0800_0000).status().await;
+    }
+    mark_prereq(p, &done_key);
+}
+
+fn mark_prereq(p: &Pulse, key: &str) { let mut s = p.store.lock().unwrap(); s.data.epic_prereqs.insert(key.to_string()); s.save(); }
+
+fn service_exists(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        return std::process::Command::new("sc").args(["query", name]).creation_flags(0x0800_0000).output().map(|o| o.status.success()).unwrap_or(false);
+    }
+    #[allow(unreachable_code)]
+    { let _ = name; false }
 }
 
 /// Si le launcher Epic est déjà connecté sur ce PC, Pulse reprend la connexion tout seul.
