@@ -84,6 +84,13 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
         if std::mem::take(&mut *p.paused.lock().unwrap()) { pulse_core::launcher::set_suspended("steam.exe", false); }
         if g.launch.as_ref().map(|l| l.kind == "legendary").unwrap_or(false) {
             let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "launching" }));
+            // Installation interrompue (fichiers manquants) : Pulse la termine au lieu de lancer.
+            if pulse_core::stores::legendary::needs_repair(&p.legendary.config, &g.store_id) {
+                let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" }));
+                let folder = g.install_dir.clone().map(PathBuf::from).unwrap_or_else(|| default_games_dir().join(steam::folder_name(g.title.as_deref().unwrap_or(&g.store_id))));
+                start_epic_install(p.inner().clone(), g.clone(), folder);
+                return Err("L'installation n'était pas finie : Pulse la termine, le jeu sera prêt à la fin du téléchargement.".into());
+            }
             epic_prereqs(&p, &g).await;
             let log = p.data_dir.join("logs").join("epic-launch.log");
             if let Err(e) = p.legendary.launch(&g.store_id, &log).await {
@@ -145,7 +152,9 @@ fn sysinfo_free(p: &std::path::Path) -> u64 {
 }
 
 /// Téléchargement Epic par Pulse (Legendary) avec progression, pause (arrêt) et reprise.
-fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
+fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) { start_epic_job(p, g, folder, false) }
+
+fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
     { let mut s = p.store.lock().unwrap(); s.data.epic_pending.insert(g.key.clone(), folder.to_string_lossy().into_owned()); s.save(); }
     let pid = Arc::new(Mutex::new(None));
     p.epic_jobs.lock().unwrap().insert(g.key.clone(), EpicJob { pid: pid.clone(), folder: folder.clone(), paused: false });
@@ -173,7 +182,7 @@ fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
         }
         // Estimation de la taille : même jeu déjà installé ailleurs (Steam…), si Epic ne la donne pas.
         let estimate = g.title.as_deref().map(pulse_core::text::norm_title).and_then(|n| p.library.games.lock().unwrap().iter().filter(|x| x.key != g.key && x.title.as_deref().map(pulse_core::text::norm_title).as_deref() == Some(n.as_str())).filter_map(|x| x.size_bytes).max()).unwrap_or(0);
-        let r = p.legendary.install(&g.store_id, &folder, &log, estimate, move |pr| {
+        let r = p.legendary.install(&g.store_id, &folder, &log, estimate, verify, move |pr| {
             if last.elapsed() < Duration::from_millis(700) { return; }
             last = std::time::Instant::now();
             let _ = app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": pr.pct, "bytes": pr.bytes, "total": pr.total, "speed": pr.speed, "paused": false } }));
@@ -248,6 +257,45 @@ async fn download_cancel(p: S<'_>, key: String) -> Result<bool, String> {
     let ok = pulse_core::launcher::cancel_steam_download(&sp, &g.store_id).await;
     p.library.scan().await;
     Ok(ok)
+}
+
+/// Vérifier les fichiers : Epic → Legendary vérifie tout et retélécharge ce qui manque ; Steam → vérification de Steam.
+#[tauri::command]
+async fn game_verify(p: S<'_>, key: String) -> Result<bool, String> {
+    let g = find(&p, &key)?;
+    match g.platform.as_str() {
+        "epic" if p.store.lock().unwrap().data.epic_account.is_some() => {
+            let folder = g.install_dir.clone().map(PathBuf::from).unwrap_or_else(|| default_games_dir().join(steam::folder_name(g.title.as_deref().unwrap_or(&g.store_id))));
+            start_epic_job(p.inner().clone(), g, folder, true);
+            Ok(true)
+        }
+        "steam" => { let _ = open::that_detached(format!("steam://validate/{}", g.store_id)); Ok(true) }
+        _ => Err("Vérifie ce jeu depuis son launcher.".into()),
+    }
+}
+
+/// Désinstaller (fichiers supprimés). Epic : par Legendary. Steam : Steam fermé, jeu retiré, Steam relancé caché.
+#[tauri::command]
+async fn game_uninstall(p: S<'_>, key: String) -> Result<bool, String> {
+    let g = find(&p, &key)?;
+    if !g.installed && g.install_dir.is_none() { return Ok(false); }
+    let ok = match g.platform.as_str() {
+        "epic" if g.launch.as_ref().map(|l| l.kind == "legendary").unwrap_or(false) || p.store.lock().unwrap().data.epic_account.is_some() => {
+            let ok = p.legendary.uninstall(&g.store_id).await;
+            if let Some(d) = g.install_dir.as_ref().filter(|d| d.to_lowercase().contains("pulse games")) { let _ = fs::remove_dir_all(d); }
+            ok
+        }
+        "steam" => {
+            let sp = p.library.steam_path.lock().unwrap().clone();
+            let Some(sp) = sp else { return Err("Steam n'est pas installé.".into()) };
+            pulse_core::launcher::uninstall_steam_game(&sp, &g.store_id).await
+        }
+        _ => return Err("Désinstalle ce jeu depuis son launcher.".into()),
+    };
+    log_to(&p.data_dir, &format!("désinstallation {} : {ok}", g.key));
+    p.library.scan().await;
+    p.update.notify_one();
+    if ok { Ok(true) } else { Err("La désinstallation a échoué.".into()) }
 }
 
 #[tauri::command]
@@ -491,7 +539,11 @@ async fn ensure_steam_owner(p: &Pulse, g: &Game) -> Result<(), String> {
             return Ok(());
         }
     }
-    Err(format!("Ce jeu est sur ton compte Steam {}. Connecte-toi une fois à ce compte dans Steam (en cochant « Se souvenir de moi ») et Pulse changera de compte tout seul.", owners[0].1))
+    // Propriétaire pas relié à Pulse (ou mot de passe pas retenu par Steam) : nom lisible pour le message.
+    let name = steam_account::local_accounts(Some(&sp)).into_iter().find(|a| a.steam_id == owners[0].0).map(|a| a.persona).unwrap_or_else(|| owners[0].1.clone());
+    let name = if name.chars().all(|c| c.is_ascii_digit()) { "un autre compte".to_string() } else { format!("le compte « {name} »") };
+    let other = p.library.games.lock().unwrap().iter().any(|x| x.platform != "steam" && x.title.as_deref().map(pulse_core::text::norm_title) == g.title.as_deref().map(pulse_core::text::norm_title));
+    Err(format!("Ce jeu Steam est sur {name}, pas sur ton compte connecté dans Steam.{}", if other { " Lance-le via Epic Games (menu « via »)." } else { " Connecte-toi à ce compte dans Steam en cochant « Se souvenir de moi », Pulse changera de compte tout seul ensuite." }))
 }
 
 #[tauri::command]
@@ -1126,7 +1178,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
+            library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
             steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])

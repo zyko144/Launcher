@@ -4,7 +4,7 @@ import { Icon } from './Icons.jsx';
 import { platformName } from '../format.js';
 
 // Clic droit : menu de Pulse sur un jeu (et plus de menu du navigateur nulle part).
-export function GameMenu({ byKey, onPlay, onInstall, onFavorite, onOpen, onPrefer, onFolder, onCancel, progress }) {
+export function GameMenu({ byKey, onPlay, onInstall, onFavorite, onOpen, onPrefer, onFolder, onCancel, onVerify, onUninstall, progress }) {
   const [menu, setMenu] = useState(null);
   useEffect(() => {
     const ctx = (e) => {
@@ -39,6 +39,8 @@ export function GameMenu({ byKey, onPlay, onInstall, onFavorite, onOpen, onPrefe
           <button className="menu-item" onClick={run(() => onFavorite(g))}><Icon name={g.favorite ? 'starFill' : 'star'} size={15} />{g.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}</button>
           <button className="menu-item" onClick={run(() => onOpen(g))}><Icon name="info" size={15} />Voir la fiche</button>
           {g.installed && g.installDir && <button className="menu-item" onClick={run(() => onFolder(g))}><Icon name="folder" size={15} />Ouvrir le dossier</button>}
+          {(g.installed || g.installDir) && !dl && (g.platform === 'epic' || g.platform === 'steam') && <button className="menu-item" onClick={run(() => onVerify(g))}><Icon name="shield" size={15} />Vérifier les fichiers</button>}
+          {(g.installed || g.installDir) && !dl && (g.platform === 'epic' || g.platform === 'steam') && <button className="menu-item danger" onClick={run(() => onUninstall(g))}><Icon name="trash" size={15} />Désinstaller</button>}
           {g.variants && g.variants.length > 1 && <>
             <span className="g-label">Lancer avec</span>
             {g.variants.map((v) => (

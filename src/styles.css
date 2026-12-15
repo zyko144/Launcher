@@ -507,3 +507,6 @@ small.online { color: #57cbde !important; }
 
 .dl-bar.indet i { animation: dl-indet 1.4s ease-in-out infinite; }
 @keyframes dl-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+
+.menu-item.danger { color: #ff8a8a; }
+.menu-item { gap: 10px; }

@@ -235,6 +235,15 @@ export default function App() {
       return [k, v && !v.done && mine ? { ...v, paused: on } : v];
     })));
   };
+  const verifyGame = async (g) => {
+    try { await api.verify(g.key); flash(g.platform === 'epic' ? `Vérification de ${g.title} : les fichiers manquants seront retéléchargés` : `Vérification de ${g.title} lancée`); }
+    catch (e) { flash(simpleError(e)); }
+  };
+  const uninstallGame = async (g) => {
+    if (!window.confirm(`Désinstaller ${g.title} ? Les fichiers du jeu seront supprimés de ton disque (ça ne peut pas être annulé).`)) return;
+    flash(`Désinstallation de ${g.title}…`);
+    try { await api.uninstall(g.key); flash(`${g.title} est désinstallé`); } catch (e) { flash(simpleError(e)); }
+  };
   const cancelDl = async (g) => {
     if (!window.confirm(`Arrêter le téléchargement de ${g.title} ? Ce qui a été téléchargé sera supprimé.`)) return;
     setProgress((s) => ({ ...s, [g.key]: null }));
@@ -295,7 +304,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <GameMenu byKey={byKey} onPlay={play} onInstall={install} onFavorite={favorite} onOpen={openGame} onPrefer={prefer} onFolder={(g) => api.openFolder(g.key)} onCancel={cancelDl} progress={progress} />
+      <GameMenu byKey={byKey} onPlay={play} onInstall={install} onFavorite={favorite} onOpen={openGame} onPrefer={prefer} onFolder={(g) => api.openFolder(g.key)} onCancel={cancelDl} onVerify={verifyGame} onUninstall={uninstallGame} progress={progress} />
       <Backdrop game={page === 'store' || page === 'friends' ? null : page === 'storegame' ? (storeItem ? { key: `store:${storeItem.appId}`, title: storeItem.name, art: { hero: storeItem.image } } : null) : shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
         solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'friends' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
@@ -309,7 +318,7 @@ export default function App() {
               homeProps={{ games, focus, setFocus: (g) => setFocusKey(g.key), states, progress, failures, onPlay: play, onInstall: install, onBuy: buy, onPrefer: prefer, onFavorite: favorite, openGame }}
               libraryProps={{ games, platforms: lib.platforms, onOpen: openGame, onPlay: play, setFocusPreview: (g) => setPreviewKey(g.key), filter, setFilter, progress }} />
           )}
-          {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} failure={failures[gameKey]} onBuy={buy} onPause={pauseDl} onCancel={cancelDl} onPrefer={prefer} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
+          {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} failure={failures[gameKey]} onBuy={buy} onPause={pauseDl} onCancel={cancelDl} onPrefer={prefer} onPlay={play} onInstall={install} onFavorite={favorite} onVerify={verifyGame} onUninstall={uninstallGame} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
           {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
           {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} onStarted={(it) => flash(`${it.name} ajouté à ton compte, téléchargement lancé`)} onError={(m) => flash(simpleError(m))} />}
           {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}

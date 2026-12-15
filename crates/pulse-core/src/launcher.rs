@@ -97,6 +97,30 @@ pub fn set_suspended(image: &str, suspend: bool) -> bool {
 #[cfg(not(windows))]
 pub fn set_suspended(_image: &str, _suspend: bool) -> bool { false }
 
+/// Désinstalle un jeu Steam sans ouvrir Steam : Steam fermé, manifest et dossier du jeu supprimés, Steam relancé caché.
+pub async fn uninstall_steam_game(steam: &Path, app_id: &str) -> bool {
+    let exe = steam.join("steam.exe");
+    if is_running("steam.exe") && exe.exists() {
+        let _ = spawn_detached(&exe, &["-shutdown".into()], None);
+        for _ in 0..60 { tokio::time::sleep(Duration::from_millis(500)).await; if !is_running("steam.exe") { break; } }
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+    }
+    let mut removed = false;
+    for lib in crate::stores::steam::library_paths(steam) {
+        let apps = lib.join("steamapps");
+        let manifest = apps.join(format!("appmanifest_{app_id}.acf"));
+        let Ok(text) = std::fs::read_to_string(&manifest) else { continue };
+        let root = crate::vdf::parse(&text);
+        if let Some(dir) = root.get("AppState").and_then(|s| s.str("installdir")).filter(|d| !d.is_empty() && !d.contains("..")) {
+            let _ = std::fs::remove_dir_all(apps.join("common").join(dir));
+        }
+        let _ = std::fs::remove_dir_all(apps.join("downloading").join(app_id));
+        removed = std::fs::remove_file(&manifest).is_ok() || removed;
+    }
+    if exe.exists() { let _ = spawn_detached(&exe, &["-silent".into()], None); }
+    removed
+}
+
 /// Arrête un téléchargement Steam : Steam est fermé, le jeu en cours de téléchargement retiré
 /// (manifest, dossier downloading et dossier du jeu s'il n'était pas installé), puis Steam relancé en silencieux.
 pub async fn cancel_steam_download(steam: &Path, app_id: &str) -> bool {

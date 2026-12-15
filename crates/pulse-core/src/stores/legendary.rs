@@ -132,7 +132,7 @@ impl Legendary {
 
     /// Installe (ou reprend) un jeu ; on_progress reçoit l'avancement. Renvoie l'erreur courte si ça échoue.
     /// pid : rempli avec le numéro du programme, pour pouvoir l'arrêter (pause ou annulation).
-    pub async fn install(&self, app: &str, folder: &Path, log: &Path, estimate: u64, mut on_progress: impl FnMut(Progress) + Send, pid: &std::sync::Mutex<Option<u32>>) -> Result<(), String> {
+    pub async fn install(&self, app: &str, folder: &Path, log: &Path, estimate: u64, force_repair: bool, mut on_progress: impl FnMut(Progress) + Send, pid: &std::sync::Mutex<Option<u32>>) -> Result<(), String> {
         use std::io::Write;
         if let Some(d) = log.parent() { let _ = std::fs::create_dir_all(d); }
         let mut logf = std::fs::OpenOptions::new().create(true).append(true).open(log).ok();
@@ -144,7 +144,11 @@ impl Legendary {
         if disk_total == 0 { disk_total = estimate; }
         if let Some(f) = logf.as_mut() { let _ = writeln!(f, "taille : {dl_total} à télécharger, {disk_total} sur le disque"); }
         let _g = self.lock.lock().await;
-        let mut child = self.command(&["-y", "-v", "install", app, "--game-folder", &folder_s, "--skip-sdl"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let repair = force_repair || needs_repair(&self.config, app);
+        if repair { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "installation incomplète : réparation"); } }
+        let mut args = vec!["-y", "-v", "install", app, "--game-folder", folder_s.as_str(), "--skip-sdl"];
+        if repair { args.push("--repair"); }
+        let mut child = self.command(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         let stderr = child.stderr.take();
         let stdout = child.stdout.take();
         *pid.lock().unwrap() = child.id();
@@ -254,7 +258,11 @@ impl Legendary {
     /// Fichier de reprise d'un téléchargement interrompu.
     pub fn resume_file(&self, app: &str) -> PathBuf { self.config.join("tmp").join(format!("{app}.resume")) }
 
-    pub async fn uninstall(&self, app: &str) { let _ = self.command(&["-y", "uninstall", app, "--keep-files"]).output().await; }
+    /// Désinstalle le jeu (fichiers supprimés).
+    pub async fn uninstall(&self, app: &str) -> bool {
+        let _g = self.lock.lock().await;
+        self.command(&["-y", "uninstall", app]).output().await.map(|o| o.status.success()).unwrap_or(false)
+    }
 
     /// Jeu déjà installé par le launcher Epic : on le confie à Pulse sans rien retélécharger.
     pub async fn import(&self, app: &str, path: &str) -> bool {
@@ -307,6 +315,19 @@ fn images(meta: &Value) -> RemoteArt {
     RemoteArt { cover: pick(&["DieselGameBoxTall", "OfferImageTall"]), hero: pick(&["DieselGameBox", "OfferImageWide", "DieselStoreFrontWide"]), logo: pick(&["DieselGameBoxLogo"]) }
 }
 
+/// Jeu vraiment installé : son exécutable existe (une installation interrompue n'a pas encore ses binaires).
+fn complete(x: &Value) -> bool {
+    let (Some(dir), Some(exe)) = (x.get("install_path").and_then(|v| v.as_str()), x.get("executable").and_then(|v| v.as_str())) else { return true };
+    if exe.is_empty() || !Path::new(dir).exists() { return Path::new(dir).exists(); }
+    Path::new(dir).join(exe.trim_start_matches(['/', '\\'])).exists()
+}
+
+/// Installation déjà connue de Legendary mais incomplète : il faut la « réparer » (vérifier et compléter).
+pub fn needs_repair(config: &Path, app: &str) -> bool {
+    let Some(v) = std::fs::read_to_string(config.join("installed.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return false };
+    v.get(app).map(|x| !complete(x)).unwrap_or(false)
+}
+
 pub fn parse_games(owned: &[Value], installed: &[Value]) -> Vec<Game> {
     let inst: std::collections::HashMap<String, &Value> = installed.iter().filter_map(|i| Some((i.get("app_name")?.as_str()?.to_string(), i))).collect();
     let mut out = vec![];
@@ -319,7 +340,7 @@ pub fn parse_games(owned: &[Value], installed: &[Value]) -> Vec<Game> {
         out.push(Game {
             key: format!("epic:{app}"), platform: "epic".into(), store_id: app.to_string(), title: Some(title),
             catalog_item_id: meta.get("id").and_then(|x| x.as_str()).map(String::from),
-            installed: i.is_some(),
+            installed: i.map(|x| complete(x)).unwrap_or(false),
             install_dir: i.and_then(|x| x.get("install_path")).and_then(|p| p.as_str()).map(String::from),
             size_bytes: i.and_then(|x| x.get("install_size")).and_then(|s| s.as_u64()),
             launch: Some(Launch::new("legendary", app)),

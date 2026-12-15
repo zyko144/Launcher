@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { motion, useScroll, useTransform, useMotionValueEvent } from 'framer-motion';
+import { motion, AnimatePresence, useScroll, useTransform, useMotionValueEvent } from 'framer-motion';
 import { HeroTitle } from './Home.jsx';
 import { Icon } from '../ui/Icons.jsx';
 import { PlayButton } from '../ui/Chrome.jsx';
@@ -79,7 +79,33 @@ export function Stars({ pct, size = 18 }) {
 
 // Fiche d'un jeu : bannière en haut (effet de profondeur au défilement), puis description, infos, notes
 // et choix du fond d'écran du jeu.
-export function Game({ game, state, progress, onPlay, onInstall, onFavorite, back, dim, failure, onBuy, onPause, onCancel, onPrefer }) {
+// Gérer le jeu : vérifier les fichiers, désinstaller.
+function Manage({ game, onVerify, onUninstall }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    window.addEventListener('mousedown', h);
+    return () => window.removeEventListener('mousedown', h);
+  }, [open]);
+  return (
+    <div className="var-wrap" ref={ref}>
+      <button className="btn-round glass" onClick={() => setOpen(!open)} aria-label="Gérer le jeu" aria-expanded={open}><Icon name="more" /></button>
+      <AnimatePresence>
+        {open && (
+          <motion.div className="var-menu glass" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.18 }}>
+            <span className="g-label">Gérer</span>
+            <button className="menu-item" onClick={() => { setOpen(false); onVerify(game); }}><Icon name="shield" size={15} />Vérifier les fichiers</button>
+            <button className="menu-item danger" onClick={() => { setOpen(false); onUninstall(game); }}><Icon name="trash" size={15} />Désinstaller</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export function Game({ game, state, progress, onPlay, onInstall, onFavorite, back, dim, failure, onBuy, onPause, onCancel, onPrefer, onVerify, onUninstall }) {
   const ref = useRef(null);
   const [info, setInfo] = useState(null);
   const [more, setMore] = useState(false);
@@ -147,6 +173,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
               {progress && !progress.done && <DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} />}
               <button className={`btn-round glass ${game.favorite ? 'on' : ''}`} onClick={() => onFavorite(game)} aria-label={game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name={game.favorite ? 'starFill' : 'star'} /></button>
               {game.installDir && <button className="btn-round glass" onClick={() => api.openFolder(game.key)} aria-label="Ouvrir le dossier du jeu"><Icon name="folder" /></button>}
+              {(game.installed || game.installDir) && !(progress && !progress.done) && (game.platform === 'epic' || game.platform === 'steam') && <Manage game={game} onVerify={onVerify} onUninstall={onUninstall} />}
             </div>
             {progress && !progress.done && <DownloadBar progress={progress} />}
             {failure && <div className="fail"><Icon name="info" size={16} />{failure}</div>}
