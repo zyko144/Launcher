@@ -97,7 +97,12 @@ impl Legendary {
 
     /// Installe (ou reprend) un jeu ; on_progress reçoit l'avancement. Renvoie l'erreur courte si ça échoue.
     /// pid : rempli avec le numéro du programme, pour pouvoir l'arrêter (pause ou annulation).
-    pub async fn install(&self, app: &str, folder: &Path, mut on_progress: impl FnMut(Progress) + Send, pid: &std::sync::Mutex<Option<u32>>) -> Result<(), String> {
+    pub async fn install(&self, app: &str, folder: &Path, log: &Path, mut on_progress: impl FnMut(Progress) + Send, pid: &std::sync::Mutex<Option<u32>>) -> Result<(), String> {
+        use std::io::Write;
+        if let Some(d) = log.parent() { let _ = std::fs::create_dir_all(d); }
+        let mut logf = std::fs::OpenOptions::new().create(true).append(true).open(log).ok();
+        if let Some(f) = logf.as_mut() { let _ = writeln!(f, "\n=== {} install {app} -> {}", crate::model::now_iso(), folder.display()); }
+        if let Some(parent) = folder.parent() { let _ = std::fs::create_dir_all(parent); }
         let folder_s = folder.to_string_lossy().into_owned();
         let mut child = self.command(&["-y", "install", app, "--game-folder", &folder_s, "--skip-sdl"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         let stderr = child.stderr.take();
@@ -112,19 +117,25 @@ impl Legendary {
         let mut p = Progress::default();
         let mut error: Option<String> = None;
         let mut finished = false;
+        let mut last_err: Option<String> = None;
         while let Some(line) = rx.recv().await {
+            if let Some(f) = logf.as_mut() { let _ = writeln!(f, "{line}"); }
+            let up = line.to_uppercase();
+            if up.contains("ERROR") || up.contains("CRITICAL") || up.contains("FATAL") || up.contains("FAILURE") || up.contains("EXCEPTION") { last_err = Some(line.trim().to_string()); }
             if parse_line(&line, &mut p) { on_progress(p.clone()); }
             let low = line.to_lowercase();
             if low.contains("finished installation") { finished = true; }
             if low.contains("not enough available disk space") || low.contains("not enough space") { error = Some("space".into()); }
             if low.contains("game is already installed") || low.contains("up to date") { finished = true; }
-            if low.contains("not found") && low.contains("game") && error.is_none() { error = Some("not_owned".into()); }
+            if (low.contains("could not find") || low.contains("does not own") || low.contains("not available")) && error.is_none() { error = Some("not_owned".into()); }
+            if low.contains("only one instance of legendary") && error.is_none() { error = Some("busy".into()); }
             if (low.contains("connectionerror") || low.contains("max retries")) && error.is_none() { error = Some("network".into()); }
         }
         let status = child.wait().await.ok();
         *pid.lock().unwrap() = None;
         if finished || status.map(|s| s.success()).unwrap_or(false) { return Ok(()); }
-        Err(error.unwrap_or_else(|| "stopped".into()))
+        if let Some(f) = logf.as_mut() { let _ = writeln!(f, "=== fin : {:?}", status); }
+        Err(error.or_else(|| last_err.map(|l| format!("other:{l}"))).unwrap_or_else(|| "stopped".into()))
     }
 
     pub async fn launch(&self, app: &str) -> Result<(), String> {

@@ -31,6 +31,8 @@ pub struct Library {
     titles_running: Mutex<bool>,
     pub on_update: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     pub legendary: Mutex<Option<crate::stores::legendary::Legendary>>,
+    /// Téléchargements Epic en cours : on ne relit pas la liste Epic pendant ce temps.
+    pub epic_busy: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,7 +44,7 @@ pub struct Platforms { pub detected: BTreeMap<String, usize> }
 
 impl Library {
     pub fn new(store: Arc<Mutex<LocalStore>>, artwork: Arc<Artwork>, demo_dir: Option<PathBuf>, cache_file: PathBuf) -> Arc<Self> {
-        let lib = Arc::new(Library { store, artwork, demo_dir, cache_file, by_store: Mutex::new(BTreeMap::new()), games: Mutex::new(vec![]), steam_path: Mutex::new(None), disk: Mutex::new(disk::DiskScan::default()), disk_running: Mutex::new(false), scanning: tokio::sync::Mutex::new(()), titles_running: Mutex::new(false), on_update: Mutex::new(None), legendary: Mutex::new(None) });
+        let lib = Arc::new(Library { store, artwork, demo_dir, cache_file, by_store: Mutex::new(BTreeMap::new()), games: Mutex::new(vec![]), steam_path: Mutex::new(None), disk: Mutex::new(disk::DiskScan::default()), disk_running: Mutex::new(false), scanning: tokio::sync::Mutex::new(()), titles_running: Mutex::new(false), on_update: Mutex::new(None), legendary: Mutex::new(None), epic_busy: Default::default() });
         if let Some(c) = fs::read_to_string(&lib.cache_file).ok().and_then(|t| serde_json::from_str::<Cache>(&t).ok()) {
             *lib.by_store.lock().unwrap() = c.by_store;
             *lib.disk.lock().unwrap() = c.disk;
@@ -165,7 +167,8 @@ impl Library {
         // Compte Epic relié à Pulse : jeux possédés et installés par Pulse.
         let leg = self.legendary.lock().unwrap().clone();
         let linked = self.store.lock().unwrap().data.epic_account.is_some();
-        if let (Some(l), true, None) = (leg, linked, &self.demo_dir) {
+        let busy = self.epic_busy.load(std::sync::atomic::Ordering::SeqCst) > 0;
+        if busy {} else if let (Some(l), true, None) = (leg, linked, &self.demo_dir) {
             let games = l.games().await;
             if !games.is_empty() { self.by_store.lock().unwrap().insert("legendary".into(), games); }
         } else if !linked { self.by_store.lock().unwrap().remove("legendary"); }

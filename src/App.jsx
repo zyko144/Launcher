@@ -203,10 +203,11 @@ export default function App() {
   const startInstall = async (g, library, free) => {
     if (free != null) dlRoom.current[g.key] = free;
     setFailures((f) => ({ ...f, [g.key]: null }));
-    try { await api.install(g.key, library); flash(g.platform === 'steam' ? `Téléchargement de ${g.title} lancé` : `Installation de ${g.title} demandée à son launcher`); }
+    try { await api.install(g.key, library); flash(g.platform === 'steam' || (g.platform === 'epic' && epicAccount) ? `Téléchargement de ${g.title} lancé` : `Installation de ${g.title} demandée à son launcher`); }
     catch (e) { flash(simpleError(e)); }
   };
-  const install = (g) => { if (g.platform === 'steam') setInstallFor(g); else startInstall(g); };
+  // Steam et Epic (connecté à Pulse) : Pulse installe lui-même, on choisit le disque.
+  const install = (g) => { if (g.platform === 'steam' || (g.platform === 'epic' && epicAccount)) setInstallFor(g); else startInstall(g); };
   const prefer = async (g, key) => {
     await api.prefer(key);
     if (gameKey === g.key) setGameKey(key);

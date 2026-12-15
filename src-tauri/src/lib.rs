@@ -149,23 +149,36 @@ fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
         let app = p.app.clone();
         let key = g.key.clone();
         let mut last = std::time::Instant::now() - Duration::from_secs(5);
-        let r = p.legendary.install(&g.store_id, &folder, move |pr| {
+        let log = p.data_dir.join("logs").join("epic-install.log");
+        p.library.epic_busy.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let r = p.legendary.install(&g.store_id, &folder, &log, move |pr| {
             if last.elapsed() < Duration::from_millis(700) { return; }
             last = std::time::Instant::now();
             let _ = app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": pr.pct, "bytes": pr.bytes, "total": pr.total, "speed": pr.speed, "paused": false } }));
         }, &pid).await;
-        let paused = p.epic_jobs.lock().unwrap().get(&g.key).map(|j| j.paused).unwrap_or(false);
+        p.library.epic_busy.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        let (paused, cancelled) = { let j = p.epic_jobs.lock().unwrap(); (j.get(&g.key).map(|j| j.paused).unwrap_or(false), !j.contains_key(&g.key)) };
         match r {
             Ok(()) => {
                 p.epic_jobs.lock().unwrap().remove(&g.key);
                 let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": true } }));
                 p.library.scan().await;
             }
-            Err(_) if paused => {}
+            Err(_) if paused || cancelled => {}
             Err(e) => {
                 p.epic_jobs.lock().unwrap().remove(&g.key);
-                let msg = match e.as_str() { "space" => "Plus assez de place sur le disque.", "network" => "Erreur de connexion.", "not_owned" => "Ce jeu n'est pas dans ta bibliothèque Epic.", "stopped" => "", _ => "Le téléchargement a échoué." };
-                let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": if msg.is_empty() { Value::Null } else { json!({ "error": msg }) } }));
+                log_to(&p.data_dir, &format!("epic install {} : {e}", g.store_id));
+                let msg = match e.as_str() {
+                    "space" => "Plus assez de place sur le disque.".to_string(),
+                    "network" => "Erreur de connexion.".to_string(),
+                    "not_owned" => "Ce jeu n'est pas dans ta bibliothèque Epic.".to_string(),
+                    "busy" => "Un autre téléchargement Epic est en cours : attends qu'il finisse.".to_string(),
+                    other => match other.strip_prefix("other:") {
+                        Some(l) => format!("Epic a refusé l'installation : {}", l.rsplit("] ").next().unwrap_or(l).chars().take(160).collect::<String>()),
+                        None => "Le téléchargement s'est arrêté sans raison connue. Réessaie.".to_string(),
+                    },
+                };
+                let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": msg } }));
             }
         }
     });
