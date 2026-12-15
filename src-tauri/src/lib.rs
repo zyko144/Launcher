@@ -589,6 +589,76 @@ fn epic_status_of(p: &Pulse) -> Value {
     json!({ "account": s.epic_account, "folder": s.epic_folder, "ready": p.legendary.available() })
 }
 
+/// Jeu Steam gratuit : Pulse l'ajoute au compte Steam (fenêtre cachée sur le magasin Steam) puis
+/// le télécharge en arrière-plan avec Steam caché. Une seule connexion au magasin Steam est demandée, la première fois.
+#[tauri::command]
+async fn store_get_free(p: S<'_>, app_id: String, title: String) -> Result<bool, String> {
+    if !app_id.chars().all(|c| c.is_ascii_digit()) { return Err("Jeu inconnu.".into()); }
+    // Paquet gratuit du jeu.
+    let v: Value = p.client.get(format!("https://store.steampowered.com/api/appdetails?appids={app_id}&cc=FR&filters=packages,basic"))
+        .send().await.map_err(err)?.json().await.map_err(err)?;
+    let d = v.pointer(&format!("/{app_id}/data")).cloned().unwrap_or(Value::Null);
+    let free = d.get("is_free").and_then(|x| x.as_bool()).unwrap_or(false);
+    let sub = d.get("packages").and_then(|x| x.as_array()).and_then(|a| a.first()).and_then(|x| x.as_u64());
+    let key = format!("steam:{app_id}");
+    let _ = p.app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
+    if let (true, Some(sub)) = (free, sub) {
+        // Magasin Steam dans une fenêtre cachée ; elle ne s'affiche que s'il faut se connecter.
+        let url = url::Url::parse("https://store.steampowered.com/account/").map_err(err)?;
+        if let Some(w) = p.app.get_webview_window("steam-store") { let _ = w.destroy(); }
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let w = WebviewWindowBuilder::new(&p.app, "steam-store", WebviewUrl::External(url)).title("Steam — connecte-toi une fois pour que Pulse récupère tes jeux").inner_size(900.0, 760.0).center().visible(false)
+            .on_navigation(move |u| {
+                if u.host_str() == Some("pulse.invalid") {
+                    if let Some((_, c)) = u.query_pairs().find(|(k, _)| k == "c") { let _ = tx.send(c.into_owned()); }
+                    return false;
+                }
+                true
+            })
+            .build().map_err(err)?;
+        let js = format!(r#"(function(){{try{{if(window.__pulse)return;if(typeof g_AccountID==='undefined'||!window.g_sessionID)return;if(!g_AccountID){{location.href='https://pulse.invalid/s?c=login';return;}}window.__pulse=1;fetch('/checkout/addfreelicense/{sub}',{{method:'POST',credentials:'include',headers:{{'Content-Type':'application/x-www-form-urlencoded'}},body:'ajax=true&sessionid='+encodeURIComponent(g_sessionID)}}).then(function(r){{location.href='https://pulse.invalid/s?c='+(r.ok?'ok':'http'+r.status);}}).catch(function(){{location.href='https://pulse.invalid/s?c=net';}});}}catch(e){{}}}})();"#);
+        let mut shown = false;
+        let mut result = None;
+        for _ in 0..600 {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            while let Ok(c) = rx.try_recv() {
+                if c == "login" {
+                    if !shown { shown = true; let _ = w.show(); let _ = w.set_focus(); }
+                    // Une fois connecté, le magasin revient sur la page du compte.
+                    if let Ok(u) = url::Url::parse("https://store.steampowered.com/account/") { let _ = w.navigate(u); }
+                } else { result = Some(c); }
+            }
+            if result.is_some() { break; }
+            let Some(w) = p.app.get_webview_window("steam-store") else { break };
+            let _ = w.eval(&js);
+        }
+        let _ = w.destroy();
+        match result.as_deref() {
+            Some("ok") => {}
+            None => { let _ = p.app.emit("game:progress", json!({ "key": key, "progress": null })); return Ok(false); }
+            Some(other) => {
+                log_to(&p.data_dir, &format!("licence gratuite {app_id} : {other}"));
+                let _ = p.app.emit("game:progress", json!({ "key": key, "progress": { "error": "Steam n'a pas voulu ajouter ce jeu à ton compte. Réessaie." } }));
+                return Ok(false);
+            }
+        }
+    }
+    // Téléchargement caché comme pour un jeu possédé.
+    let sp = p.library.steam_path.lock().unwrap().clone();
+    let Some(steam_dir) = sp else { return Err("Steam n'est pas installé.".into()) };
+    let owner = steam_account::current_steam_id(Some(&steam_dir));
+    steam::write_install_manifest(&steam_dir, &app_id, &title, owner.as_deref()).map_err(|_| "Impossible d'installer ce jeu.".to_string())?;
+    pulse_core::launcher::restart_steam_silent(Some(&steam_dir)).await;
+    let g = Game { key: key.clone(), platform: "steam".into(), store_id: app_id.clone(), title: Some(title), ..Default::default() };
+    watch_install(p.inner().clone(), g);
+    // Le jeu entre dans la bibliothèque tout de suite.
+    let accs: Vec<(String, String)> = p.store.lock().unwrap().data.steam_accounts.iter().map(|a| (a.steam_id.clone(), a.persona.clone())).collect();
+    for (id, persona) in accs { if Some(&id) == owner.as_ref() { connect_steam(&p, id, Some(persona)).await; } }
+    p.library.scan().await;
+    p.update.notify_one();
+    Ok(true)
+}
+
 /// Prérequis d'un jeu Epic (Easy Anti-Cheat…) : installés une fois avant le premier lancement.
 /// Windows demande l'autorisation administrateur une seule fois pour ça.
 async fn epic_prereqs(p: &Pulse, g: &Game) {
@@ -1058,7 +1128,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

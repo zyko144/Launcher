@@ -305,7 +305,7 @@ export default function App() {
           )}
           {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} failure={failures[gameKey]} onBuy={buy} onPause={pauseDl} onCancel={cancelDl} onPrefer={prefer} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
           {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
-          {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} />}
+          {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} onStarted={(it) => flash(`${it.name} ajouté à ton compte, téléchargement lancé`)} onError={(m) => flash(simpleError(m))} />}
           {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}
           {page === 'settings' && <Settings update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
         </motion.main>

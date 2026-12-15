@@ -7,7 +7,7 @@ import { api } from '../api.js';
 const ease = [0.22, 1, 0.36, 1];
 
 // Fiche d'un jeu du magasin : affiche en grand, puis description et avis en faisant défiler.
-export function StoreGame({ item, games, back, dim, onOpenGame, onInstall }) {
+export function StoreGame({ item, games, back, dim, onOpenGame, onInstall, onStarted, onError }) {
   const ref = useRef(null);
   const [d, setD] = useState(null);
   const { scrollY } = useScroll({ container: ref });
@@ -22,6 +22,11 @@ export function StoreGame({ item, games, back, dim, onOpenGame, onInstall }) {
   const price = (d && d.price) || item.price;
   const coming = d ? !!d.comingSoon : !!item.release;
   const free = !coming && /gratuit|free/i.test(price || '');
+  const [getting, setGetting] = useState(false);
+  const get = async () => {
+    setGetting(true);
+    try { const ok = await api.storeGetFree(item.appId, item.name); if (ok && onStarted) onStarted(item); } catch (e) { if (onError) onError(String((e && e.message) || e)); } finally { setGetting(false); }
+  };
   return (
     <>
       {bg && <div className="sg-bg" style={{ backgroundImage: `url("${bg}")` }} />}
@@ -41,7 +46,7 @@ export function StoreGame({ item, games, back, dim, onOpenGame, onInstall }) {
                 ? <button className="btn-play" onClick={() => onOpenGame(mine)}><Icon name="play" size={15} />Voir dans ma bibliothèque</button>
                 : <button className="btn-play" onClick={() => onInstall(mine)}><Icon name="download" size={17} />Installer</button>)
                 : free
-                  ? <button className="btn-play" onClick={() => api.steamOpen(`steam://install/${item.appId}`)}><Icon name="download" size={17} />Obtenir gratuitement</button>
+                  ? <button className="btn-play" disabled={getting} onClick={get}><Icon name="download" size={17} />{getting ? 'Ajout à ton compte…' : 'Obtenir et installer'}</button>
                   : <button className="btn-play buy" onClick={() => api.openExternal(`https://store.steampowered.com/app/${item.appId}`)}><Icon name="cart" size={17} />{coming ? 'Voir sur Steam' : `Acheter${price ? ` · ${price}` : ''}`}</button>}
             </div>
           </div>
