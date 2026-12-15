@@ -144,7 +144,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
             <div className="hero-actions">
               <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} onBuy={() => onBuy(game, d)} />
               <Variants game={game} onPrefer={onPrefer} />
-              {progress && !progress.done && <DownloadControls progress={progress} onPause={onPause} onCancel={() => onCancel(game)} />}
+              {progress && !progress.done && <DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} />}
               <button className={`btn-round glass ${game.favorite ? 'on' : ''}`} onClick={() => onFavorite(game)} aria-label={game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name={game.favorite ? 'starFill' : 'star'} /></button>
               {game.installDir && <button className="btn-round glass" onClick={() => api.openFolder(game.key)} aria-label="Ouvrir le dossier du jeu"><Icon name="folder" /></button>}
             </div>

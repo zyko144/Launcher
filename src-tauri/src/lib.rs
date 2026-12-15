@@ -5,7 +5,7 @@ use pulse_core::launcher::Runner;
 use pulse_core::library::{Library, LibraryView};
 use pulse_core::model::Game;
 use pulse_core::store::{CloudRow, LocalStore, SteamLink};
-use pulse_core::stores::{steam, steam_account};
+use pulse_core::stores::{legendary::Legendary, steam, steam_account};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -33,7 +33,13 @@ struct Pulse {
     cancelled: Mutex<HashSet<String>>,
     demo_ready: Mutex<Option<oneshot::Sender<String>>>,
     update: Arc<Notify>,
+    legendary: Legendary,
+    /// Téléchargements Epic en cours : jeu → (pid de Legendary, dossier, en pause).
+    epic_jobs: Mutex<std::collections::HashMap<String, EpicJob>>,
 }
+
+#[derive(Clone)]
+struct EpicJob { pid: Arc<Mutex<Option<u32>>>, folder: PathBuf, paused: bool }
 
 type S<'a> = State<'a, Arc<Pulse>>;
 
@@ -76,8 +82,14 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
     let g = find(&p, &key)?;
     if !p.demo {
         if std::mem::take(&mut *p.paused.lock().unwrap()) { pulse_core::launcher::set_suspended("steam.exe", false); }
-        let sp = p.library.steam_path.lock().unwrap().clone();
-        p.runner.launch(&g, sp.as_deref()).await?;
+        if g.launch.as_ref().map(|l| l.kind == "legendary").unwrap_or(false) {
+            let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "launching" }));
+            p.legendary.launch(&g.store_id).await.map_err(|_| "Le jeu ne s'est pas lancé.".to_string())?;
+            p.runner.track(g.clone());
+        } else {
+            let sp = p.library.steam_path.lock().unwrap().clone();
+            p.runner.launch(&g, sp.as_deref()).await?;
+        }
     }
     p.store.lock().unwrap().mark_played(&key);
     p.update.notify_one();
@@ -101,12 +113,77 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
         watch_install(p.inner().clone(), g);
         return Ok(true);
     }
+    if g.platform == "epic" && p.store.lock().unwrap().data.epic_account.is_some() {
+        let base = library.map(PathBuf::from).unwrap_or_else(default_games_dir);
+        let folder = base.join(steam::folder_name(g.title.as_deref().unwrap_or(&g.store_id)));
+        start_epic_install(p.inner().clone(), g, folder);
+        return Ok(true);
+    }
     p.runner.install(&g, sp.as_deref()).await?;
     Ok(true)
 }
 
+fn default_games_dir() -> PathBuf {
+    let drives = pulse_core::stores::disk::drives();
+    let d = drives.into_iter().max_by_key(|d| sysinfo_free(d)).unwrap_or_else(|| PathBuf::from("C:\\"));
+    d.join("Pulse Games")
+}
+
+fn sysinfo_free(p: &std::path::Path) -> u64 {
+    pulse_core::launcher::disk_free(p).0
+}
+
+/// Téléchargement Epic par Pulse (Legendary) avec progression, pause (arrêt) et reprise.
+fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
+    let pid = Arc::new(Mutex::new(None));
+    p.epic_jobs.lock().unwrap().insert(g.key.clone(), EpicJob { pid: pid.clone(), folder: folder.clone(), paused: false });
+    tokio::spawn(async move {
+        let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
+        if let Err(e) = p.legendary.ensure(&p.client).await {
+            let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": if e == "network" { "Erreur de connexion." } else { "Impossible de préparer le téléchargement." } } }));
+            p.epic_jobs.lock().unwrap().remove(&g.key);
+            return;
+        }
+        let app = p.app.clone();
+        let key = g.key.clone();
+        let mut last = std::time::Instant::now() - Duration::from_secs(5);
+        let r = p.legendary.install(&g.store_id, &folder, move |pr| {
+            if last.elapsed() < Duration::from_millis(700) { return; }
+            last = std::time::Instant::now();
+            let _ = app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": pr.pct, "bytes": pr.bytes, "total": pr.total, "speed": pr.speed, "paused": false } }));
+        }, &pid).await;
+        let paused = p.epic_jobs.lock().unwrap().get(&g.key).map(|j| j.paused).unwrap_or(false);
+        match r {
+            Ok(()) => {
+                p.epic_jobs.lock().unwrap().remove(&g.key);
+                let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": true } }));
+                p.library.scan().await;
+            }
+            Err(_) if paused => {}
+            Err(e) => {
+                p.epic_jobs.lock().unwrap().remove(&g.key);
+                let msg = match e.as_str() { "space" => "Plus assez de place sur le disque.", "network" => "Erreur de connexion.", "not_owned" => "Ce jeu n'est pas dans ta bibliothèque Epic.", "stopped" => "", _ => "Le téléchargement a échoué." };
+                let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": if msg.is_empty() { Value::Null } else { json!({ "error": msg }) } }));
+            }
+        }
+    });
+}
+
 #[tauri::command]
-fn download_pause(p: S<'_>, on: bool) -> bool {
+fn download_pause(p: S<'_>, key: Option<String>, on: bool) -> bool {
+    // Epic (Pulse) : pause = on arrête Legendary ; reprise = on relance, il continue où il en était.
+    if let Some(k) = key.clone() {
+        let job = p.epic_jobs.lock().unwrap().get(&k).cloned();
+        if let Some(job) = job {
+            if on {
+                if let Some(id) = *job.pid.lock().unwrap() { Legendary::stop(id); }
+                if let Some(j) = p.epic_jobs.lock().unwrap().get_mut(&k) { j.paused = true; }
+            } else if let Some(g) = p.library.find(&k) {
+                start_epic_install(p.inner().clone(), g, job.folder);
+            }
+            return true;
+        }
+    }
     let ok = pulse_core::launcher::set_suspended("steam.exe", on);
     *p.paused.lock().unwrap() = on && ok;
     ok
@@ -115,6 +192,15 @@ fn download_pause(p: S<'_>, on: bool) -> bool {
 #[tauri::command]
 async fn download_cancel(p: S<'_>, key: String) -> Result<bool, String> {
     let g = find(&p, &key)?;
+    let job = p.epic_jobs.lock().unwrap().remove(&key);
+    if let Some(job) = job {
+        if let Some(id) = *job.pid.lock().unwrap() { Legendary::stop(id); }
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let _ = fs::remove_dir_all(&job.folder);
+        let _ = fs::remove_file(p.legendary.resume_file(&g.store_id));
+        let _ = p.app.emit("game:progress", json!({ "key": key, "progress": null }));
+        return Ok(true);
+    }
     *p.paused.lock().unwrap() = false;
     let sp = p.library.steam_path.lock().unwrap().clone();
     let Some(sp) = sp else { return Ok(false) };
@@ -398,6 +484,66 @@ async fn steam_login(p: S<'_>) -> Result<Value, String> {
     Ok(steam_status_of(&p))
 }
 
+// ---------- Epic Games par Pulse ----------
+
+#[tauri::command]
+fn epic_status(p: S<'_>) -> Value {
+    let s = p.store.lock().unwrap().data.clone();
+    json!({ "account": s.epic_account, "folder": s.epic_folder, "ready": p.legendary.available() })
+}
+
+/// Connexion au compte Epic par la page officielle d'Epic (Pulse ne voit pas le mot de passe), puis
+/// les jeux déjà installés par le launcher Epic sont confiés à Pulse : plus besoin du launcher Epic.
+#[tauri::command]
+async fn epic_login(p: S<'_>) -> Result<Value, String> {
+    if let Err(e) = p.legendary.ensure(&p.client).await { return Err(if e == "network" { "Erreur de connexion.".into() } else { "Impossible de préparer la connexion Epic.".into() }); }
+    let url = url::Url::parse(pulse_core::stores::legendary::LOGIN_URL).map_err(err)?;
+    if let Some(w) = p.app.get_webview_window("epic-login") { let _ = w.destroy(); }
+    let w = WebviewWindowBuilder::new(&p.app, "epic-login", WebviewUrl::External(url)).title("Connexion à Epic Games").inner_size(900.0, 780.0).center().build().map_err(err)?;
+    const JS: &str = r#"(function(){try{var t=(document.body&&document.body.innerText)||'';var m=t.match(/"authorizationCode"\s*:\s*"([0-9a-f]{20,})"/);if(m){document.title='PULSECODE:'+m[1];}}catch(e){}})();"#;
+    let mut code = None;
+    for _ in 0..600 {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let Some(w) = p.app.get_webview_window("epic-login") else { break };
+        let _ = w.eval(JS);
+        if let Ok(t) = w.title() { if let Some(c) = t.strip_prefix("PULSECODE:") { code = Some(c.trim().to_string()); break; } }
+    }
+    let _ = w.destroy();
+    let Some(code) = code else { return Ok(epic_status(p)) };
+    let name = p.legendary.login(&code).await.map_err(|_| "La connexion à Epic a échoué, réessaie.".to_string())?;
+    { let mut s = p.store.lock().unwrap(); s.data.epic_account = Some(name); s.save(); }
+    // Jeux déjà installés avec le launcher Epic : repris par Pulse sans rien retélécharger.
+    let installed: Vec<Game> = p.library.games.lock().unwrap().iter().filter(|g| g.platform == "epic" && g.installed && g.install_dir.is_some()).cloned().collect();
+    for g in installed { let _ = p.legendary.import(&g.store_id, g.install_dir.as_deref().unwrap_or("")).await; }
+    p.library.scan().await;
+    p.update.notify_one();
+    Ok(epic_status(p))
+}
+
+#[tauri::command]
+async fn epic_logout(p: S<'_>) -> Result<Value, String> {
+    p.legendary.logout().await;
+    { let mut s = p.store.lock().unwrap(); s.data.epic_account = None; s.save(); }
+    p.library.scan().await;
+    p.update.notify_one();
+    Ok(epic_status(p))
+}
+
+/// Emplacements possibles pour installer un jeu : bibliothèques Steam, ou disques pour les jeux Epic.
+#[tauri::command]
+fn install_locations(p: S<'_>, key: String) -> Value {
+    let g = p.library.find(&key);
+    if g.as_ref().map(|g| g.platform == "epic").unwrap_or(false) {
+        let chosen = p.store.lock().unwrap().data.epic_folder.clone();
+        let mut list: Vec<PathBuf> = pulse_core::stores::disk::drives().into_iter().map(|d| d.join("Pulse Games")).collect();
+        if let Some(c) = chosen { let c = PathBuf::from(c); if !list.contains(&c) { list.insert(0, c); } }
+        return json!(list.into_iter().map(|path| { let (free, total) = pulse_core::launcher::disk_free(&path); json!({ "path": path.to_string_lossy(), "free": free, "total": total }) }).collect::<Vec<_>>());
+    }
+    let sp = p.library.steam_path.lock().unwrap().clone();
+    let list = sp.map(|s| pulse_core::launcher::steam_libraries(&s)).unwrap_or_default();
+    json!(list.into_iter().map(|(path, free, total)| json!({ "path": path.to_string_lossy(), "free": free, "total": total })).collect::<Vec<_>>())
+}
+
 // ---------- magasin, amis, scan, icônes ----------
 
 #[tauri::command]
@@ -659,6 +805,8 @@ pub fn run() {
             let rt = tauri::async_runtime::handle().inner().clone();
             let artwork = Artwork::new(art_dir, url_base, client.clone(), sgdb, rt, log);
             let library = Library::new(store.clone(), artwork.clone(), demo_dir.clone(), data_dir.join("library-cache.json"));
+            let legendary = Legendary::new(&data_dir.join("tools"), &data_dir.join("legendary"));
+            *library.legendary.lock().unwrap() = Some(legendary.clone());
             let update = Arc::new(Notify::new());
             let h1 = handle.clone();
             let h2 = handle.clone();
@@ -673,7 +821,7 @@ pub fn run() {
                 }),
             );
             let details = Details { dir: data_dir.join("details"), client: client.clone(), artwork: artwork.clone() };
-            let pulse = Arc::new(Pulse { app: handle.clone(), data_dir: data_dir.clone(), store, artwork: artwork.clone(), library: library.clone(), details, runner, client, demo: demo_dir.is_some(), watching: Mutex::new(HashSet::new()), paused: Mutex::new(false), cancelled: Mutex::new(HashSet::new()), demo_ready: Mutex::new(None), update: update.clone() });
+            let pulse = Arc::new(Pulse { app: handle.clone(), data_dir: data_dir.clone(), store, artwork: artwork.clone(), library: library.clone(), details, runner, client, demo: demo_dir.is_some(), watching: Mutex::new(HashSet::new()), paused: Mutex::new(false), cancelled: Mutex::new(HashSet::new()), demo_ready: Mutex::new(None), update: update.clone(), legendary: legendary.clone(), epic_jobs: Mutex::new(Default::default()) });
 
             // Mise à jour de l'interface : au plus une fois toutes les 0,9 s.
             { let u = update.clone(); *artwork.on_update.lock().unwrap() = Some(Arc::new(move |_k: &str| u.notify_one())); }
@@ -712,7 +860,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win, update_check, update_install, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_logout, install_locations, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

@@ -5,13 +5,13 @@ import { GameArt } from './GameArt.jsx';
 import { api } from '../api.js';
 import { size } from '../format.js';
 
-// Installateur de Pulse : choix du disque, puis Steam télécharge en arrière-plan sans aucune fenêtre.
+// Installateur de Pulse : choix du disque. Jeux Epic : Pulse télécharge lui-même. Jeux Steam : Steam caché.
 export function InstallDialog({ game, onClose, onStart }) {
   const [libs, setLibs] = useState(null);
   const [pick, setPick] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    (api.steamLibraries ? api.steamLibraries() : Promise.resolve([])).then((l) => {
+    (api.installLocations ? api.installLocations(game.key) : api.steamLibraries()).then((l) => {
       setLibs(l || []);
       const best = [...(l || [])].sort((a, b) => b.free - a.free)[0];
       setPick(best ? best.path : null);
@@ -26,13 +26,13 @@ export function InstallDialog({ game, onClose, onStart }) {
           <div>
             <span className="g-label" style={{ margin: 0 }}>Installer</span>
             <h2>{game.title}</h2>
-            <p>Le téléchargement se fait en arrière-plan, sans ouvrir Steam. Tu suis la progression ici.</p>
+            <p>{game.platform === 'epic' ? 'Pulse télécharge le jeu lui-même, sans le launcher Epic. Tu suis la progression ici.' : 'Le téléchargement se fait en arrière-plan, sans ouvrir Steam. Tu suis la progression ici.'}</p>
           </div>
         </div>
         <span className="g-label">Emplacement</span>
         <div className="libs">
           {!libs && <div className="lib-row"><span className="shimmer" /></div>}
-          {libs && libs.length === 0 && <p className="warn">Aucune bibliothèque Steam trouvée sur ce PC.</p>}
+          {libs && libs.length === 0 && <p className="warn">{game.platform === 'epic' ? 'Aucun disque trouvé.' : 'Aucune bibliothèque Steam trouvée sur ce PC.'}</p>}
           {libs && libs.map((l) => {
             const used = l.total ? 1 - l.free / l.total : 0;
             return (

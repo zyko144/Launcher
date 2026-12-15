@@ -47,6 +47,8 @@ export default function App() {
   const [failures, setFailures] = useState({});
   const [storeItem, setStoreItem] = useState(null);
   const [friends, setFriends] = useState({ friends: null, error: null });
+  const [epicAccount, setEpicAccount] = useState(null);
+  useEffect(() => { if (api.epicStatus) api.epicStatus().then((s) => setEpicAccount(s && s.account)).catch(() => {}); }, [lib]);
   // Amis Steam : au démarrage puis toutes les minutes.
   useEffect(() => {
     if (!api.friends) return;
@@ -215,10 +217,15 @@ export default function App() {
     const id = g.key.split(':')[1];
     api.openExternal(g.platform === 'steam' ? `https://store.steampowered.com/app/${id}` : `https://store.epicgames.com/fr/browse?q=${encodeURIComponent(g.title)}`);
   };
-  const pauseDl = async (on) => {
-    const ok = await api.pauseDownloads(on).catch(() => false);
+  const pauseDl = async (on, g) => {
+    // Jeux Epic : chaque téléchargement se met en pause seul. Steam : tous ensemble.
+    const epic = g && g.platform === 'epic' && epicAccount;
+    const ok = await api.pauseDownloads(on, epic ? g.key : null).catch(() => false);
     if (!ok && on) return flash("Impossible de mettre en pause : Steam n'est pas lancé.");
-    setProgress((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v && !v.done ? { ...v, paused: on } : v])));
+    setProgress((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => {
+      const mine = epic ? k === g.key : !(byKey.get(k) && byKey.get(k).platform === 'epic' && epicAccount);
+      return [k, v && !v.done && mine ? { ...v, paused: on } : v];
+    })));
   };
   const cancelDl = async (g) => {
     if (!window.confirm(`Arrêter le téléchargement de ${g.title} ? Ce qui a été téléchargé sera supprimé.`)) return;

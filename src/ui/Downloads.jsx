@@ -34,7 +34,7 @@ export function Downloads({ items, onPause, onCancel, onOpen }) {
                   <b>{game.title}</b>
                   <DownloadBar progress={progress} />
                 </div>
-                <div className="dl-ctl"><DownloadControls progress={progress} onPause={onPause} onCancel={() => onCancel(game)} /></div>
+                <div className="dl-ctl"><DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} /></div>
               </div>
             ))}
           </motion.div>

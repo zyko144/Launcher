@@ -1,3 +1,4 @@
+import { PlatformIcon } from './PlatformIcon.jsx';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from './Icons.jsx';
@@ -48,39 +49,37 @@ export function SteamSetup({ onDone }) {
   );
 }
 
-// Étape 2 (conseillée) : Epic Games. Pulse lit le compte connecté dans le launcher Epic de ce PC.
+// Étape 2 (conseillée) : Epic Games. On connecte le compte Epic à Pulse : Pulse installe et lance
+// les jeux Epic lui-même, le launcher Epic n'est plus nécessaire.
 function EpicStep({ onDone }) {
-  const [count, setCount] = useState(null);
+  const [st, setSt] = useState(null);
   const [busy, setBusy] = useState(false);
-  const check = async (rescan) => {
-    setBusy(true);
-    try {
-      if (rescan) await api.rescan();
-      const list = await api.platformsStatus();
-      setCount((list.find((x) => x.platform === 'epic') || {}).count || 0);
-    } finally { setBusy(false); }
+  const [err, setErr] = useState(null);
+  useEffect(() => { api.epicStatus().then(setSt).catch(() => setSt({})); }, []);
+  const login = async () => {
+    setBusy(true); setErr(null);
+    try { setSt(await api.epicLogin()); } catch (e) { setErr(String(e && e.message || e)); } finally { setBusy(false); }
   };
-  useEffect(() => { check(false); }, []);
   return (
     <motion.div className="modal-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div className="modal glass setup" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}>
-        <span className="steam-badge big epic"><b>E</b></span>
+        <span className="steam-badge big epic"><PlatformIcon platform="epic" size={34} /></span>
         <span className="step-tag">Conseillé</span>
-        {count > 0 ? (
+        {st && st.account ? (
           <>
-            <span className="step-ok"><Icon name="check" size={14} stroke={2.6} />Epic Games détecté</span>
-            <h2>{count} jeux Epic trouvés</h2>
-            <p>Ils sont dans ta bibliothèque et se lancent avec ton compte Epic.</p>
+            <span className="step-ok"><Icon name="check" size={14} stroke={2.6} />Connecté à Epic</span>
+            <h2>{st.account}</h2>
+            <p>Tous tes jeux Epic sont dans Pulse. Tu les installes et tu y joues ici, plus besoin du launcher Epic.</p>
             <button className="btn-play" onClick={onDone}>C'est parti</button>
           </>
         ) : (
           <>
-            <h2>Ajoute Epic Games</h2>
-            <p>Ouvre Epic Games et connecte-toi : Pulse récupère tes jeux tout seul. Ensuite, clique sur Vérifier.</p>
+            <h2>Connecte ton compte Epic</h2>
+            <p>Une fenêtre Epic Games s'ouvre : connecte-toi comme d'habitude. Pulse récupère tous tes jeux et peut les installer lui-même.</p>
             <div className="setup-choices">
-              <button className="btn-play" onClick={() => api.openLauncher('epic')}>Ouvrir Epic Games</button>
-              <button className="btn-ghost" disabled={busy} onClick={() => check(true)}><Icon name="refresh" size={16} className={busy ? 'spin' : ''} />Vérifier</button>
+              <button className="btn-play" disabled={busy} onClick={login}>{busy ? 'En attente d’Epic…' : 'Se connecter à Epic'}</button>
             </div>
+            {err && <div className="fail" style={{ marginTop: 12 }}><Icon name="info" size={16} />{err}</div>}
             <button className="link" onClick={onDone}>Plus tard</button>
           </>
         )}

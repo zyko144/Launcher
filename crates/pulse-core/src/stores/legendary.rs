@@ -1,0 +1,210 @@
+//! Epic Games sans le launcher Epic : Pulse pilote Legendary (client Epic libre, https://legendary.gl).
+//! Connexion au compte Epic, liste des jeux possédés, téléchargement, lancement, désinstallation.
+//! Legendary est téléchargé une fois depuis son dépôt officiel et rangé dans le dossier de Pulse.
+use crate::model::{Game, Launch, RemoteArt};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+pub const DOWNLOAD: &str = "https://github.com/derrod/legendary/releases/latest/download/legendary.exe";
+/// Page de connexion Epic ; après connexion, Epic affiche un JSON avec « authorizationCode ».
+pub const LOGIN_URL: &str = "https://legendary.gl/epiclogin";
+
+#[derive(Clone)]
+pub struct Legendary { pub exe: PathBuf, pub config: PathBuf }
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct Progress { pub pct: f64, pub bytes: u64, pub total: u64, pub speed: f64, pub eta: Option<String> }
+
+impl Legendary {
+    pub fn new(tools: &Path, config: &Path) -> Self { Legendary { exe: tools.join("legendary.exe"), config: config.to_path_buf() } }
+
+    pub fn available(&self) -> bool { self.exe.exists() }
+
+    /// Télécharge legendary.exe s'il manque.
+    pub async fn ensure(&self, client: &reqwest::Client) -> Result<(), String> {
+        if self.available() { return Ok(()); }
+        let bytes = client.get(DOWNLOAD).send().await.map_err(|_| "network".to_string())?.bytes().await.map_err(|_| "network".to_string())?;
+        if bytes.len() < 1_000_000 { return Err("network".into()); }
+        if let Some(d) = self.exe.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+        let tmp = self.exe.with_extension("tmp");
+        std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &self.exe).map_err(|e| e.to_string())
+    }
+
+    pub fn command(&self, args: &[&str]) -> tokio::process::Command {
+        let mut c = tokio::process::Command::new(&self.exe);
+        c.args(args).env("LEGENDARY_CONFIG_PATH", &self.config).env("PYTHONIOENCODING", "utf-8").stdin(Stdio::null());
+        #[cfg(windows)]
+        c.creation_flags(0x0800_0000); // pas de console
+        c
+    }
+
+    async fn json(&self, args: &[&str]) -> Option<Value> {
+        let out = self.command(args).output().await.ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let start = text.find(['[', '{'])?;
+        serde_json::from_str(&text[start..]).ok()
+    }
+
+    /// Compte connecté : nom affiché, ou None.
+    pub async fn account(&self) -> Option<String> {
+        if !self.available() { return None; }
+        let v = self.json(&["status", "--json", "--offline"]).await?;
+        v.get("account").and_then(|a| a.as_str()).filter(|a| !a.is_empty() && *a != "<not logged in>").map(String::from)
+    }
+
+    pub async fn login(&self, code: &str) -> Result<String, String> {
+        let out = self.command(&["auth", "--code", code]).output().await.map_err(|e| e.to_string())?;
+        let _ = out;
+        self.account().await.ok_or_else(|| "login".to_string())
+    }
+
+    pub async fn logout(&self) { let _ = self.command(&["auth", "--delete"]).output().await; }
+
+    /// Jeux possédés (avec images officielles) et jeux installés par Pulse.
+    pub async fn games(&self) -> Vec<Game> {
+        let owned = self.json(&["list", "--json"]).await.and_then(|v| v.as_array().cloned()).unwrap_or_default();
+        let installed = self.json(&["list-installed", "--json"]).await.and_then(|v| v.as_array().cloned()).unwrap_or_default();
+        parse_games(&owned, &installed)
+    }
+
+    /// Installe (ou reprend) un jeu ; on_progress reçoit l'avancement. Renvoie l'erreur courte si ça échoue.
+    /// pid : rempli avec le numéro du programme, pour pouvoir l'arrêter (pause ou annulation).
+    pub async fn install(&self, app: &str, folder: &Path, mut on_progress: impl FnMut(Progress) + Send, pid: &std::sync::Mutex<Option<u32>>) -> Result<(), String> {
+        let folder_s = folder.to_string_lossy().into_owned();
+        let mut child = self.command(&["-y", "install", app, "--game-folder", &folder_s, "--skip-sdl"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let stderr = child.stderr.take();
+        let stdout = child.stdout.take();
+        *pid.lock().unwrap() = child.id();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        for s in [stderr.map(|e| Box::new(e) as Box<dyn tokio::io::AsyncRead + Unpin + Send>), stdout.map(|o| Box::new(o) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)].into_iter().flatten() {
+            let tx = tx.clone();
+            tokio::spawn(async move { let mut lines = BufReader::new(s).lines(); while let Ok(Some(l)) = lines.next_line().await { let _ = tx.send(l); } });
+        }
+        drop(tx);
+        let mut p = Progress::default();
+        let mut error: Option<String> = None;
+        let mut finished = false;
+        while let Some(line) = rx.recv().await {
+            if parse_line(&line, &mut p) { on_progress(p.clone()); }
+            let low = line.to_lowercase();
+            if low.contains("finished installation") { finished = true; }
+            if low.contains("not enough available disk space") || low.contains("not enough space") { error = Some("space".into()); }
+            if low.contains("game is already installed") || low.contains("up to date") { finished = true; }
+            if low.contains("not found") && low.contains("game") && error.is_none() { error = Some("not_owned".into()); }
+            if (low.contains("connectionerror") || low.contains("max retries")) && error.is_none() { error = Some("network".into()); }
+        }
+        let status = child.wait().await.ok();
+        *pid.lock().unwrap() = None;
+        if finished || status.map(|s| s.success()).unwrap_or(false) { return Ok(()); }
+        Err(error.unwrap_or_else(|| "stopped".into()))
+    }
+
+    pub async fn launch(&self, app: &str) -> Result<(), String> {
+        let mut c = self.command(&["launch", app, "--skip-version-check"]);
+        c.stdout(Stdio::null()).stderr(Stdio::null());
+        c.spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    /// Arrête un téléchargement (avec les processus qu'il a lancés). Il reprendra où il en était.
+    pub fn stop(pid: u32) {
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        #[cfg(windows)]
+        { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
+        let _ = c.status();
+    }
+
+    /// Fichier de reprise d'un téléchargement interrompu.
+    pub fn resume_file(&self, app: &str) -> PathBuf { self.config.join("tmp").join(format!("{app}.resume")) }
+
+    pub async fn uninstall(&self, app: &str) { let _ = self.command(&["-y", "uninstall", app, "--keep-files"]).output().await; }
+
+    /// Jeu déjà installé par le launcher Epic : on le confie à Pulse sans rien retélécharger.
+    pub async fn import(&self, app: &str, path: &str) -> bool {
+        self.command(&["-y", "import", app, path, "--skip-dlcs"]).output().await.map(|o| o.status.success()).unwrap_or(false)
+    }
+}
+
+fn mib(s: &str) -> Option<u64> { s.trim().split_whitespace().next()?.parse::<f64>().ok().map(|v| (v * 1024.0 * 1024.0) as u64) }
+
+/// Lit une ligne de Legendary ; renvoie true si l'avancement a changé.
+pub fn parse_line(line: &str, p: &mut Progress) -> bool {
+    if let Some(i) = line.find("Download size:") { if let Some(b) = mib(&line[i + 14..]) { p.total = b; return true; } }
+    if let Some(i) = line.find("= Progress:") {
+        let rest = &line[i + 11..];
+        if let Some(pct) = rest.trim().split('%').next().and_then(|x| x.trim().parse::<f64>().ok()) { p.pct = pct; }
+        if let Some(j) = rest.find("ETA:") { p.eta = Some(rest[j + 4..].trim().to_string()); }
+        return true;
+    }
+    if let Some(i) = line.find("- Downloaded:") { if let Some(b) = mib(&line[i + 13..]) { p.bytes = b; return true; } }
+    if let Some(i) = line.find("+ Download") {
+        let rest = &line[i + 10..];
+        let rest = rest.trim_start_matches(|c: char| c == '\t' || c == ' ' || c == '-');
+        if let Some(v) = rest.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()) { p.speed = v * 1024.0 * 1024.0; return true; }
+    }
+    false
+}
+
+fn images(meta: &Value) -> RemoteArt {
+    let mut by = std::collections::HashMap::new();
+    for k in meta.get("keyImages").and_then(|k| k.as_array()).cloned().unwrap_or_default() {
+        if let (Some(t), Some(u)) = (k.get("type").and_then(|x| x.as_str()), k.get("url").and_then(|x| x.as_str())) { by.insert(t.to_string(), u.to_string()); }
+    }
+    let pick = |ks: &[&str]| ks.iter().find_map(|k| by.get(*k).cloned());
+    RemoteArt { cover: pick(&["DieselGameBoxTall", "OfferImageTall"]), hero: pick(&["DieselGameBox", "OfferImageWide", "DieselStoreFrontWide"]), logo: pick(&["DieselGameBoxLogo"]) }
+}
+
+pub fn parse_games(owned: &[Value], installed: &[Value]) -> Vec<Game> {
+    let inst: std::collections::HashMap<String, &Value> = installed.iter().filter_map(|i| Some((i.get("app_name")?.as_str()?.to_string(), i))).collect();
+    let mut out = vec![];
+    for g in owned {
+        let Some(app) = g.get("app_name").and_then(|a| a.as_str()) else { continue };
+        let meta = g.get("metadata").cloned().unwrap_or(Value::Null);
+        if meta.get("mainGameItem").is_some() { continue; } // DLC
+        let title = g.get("app_title").and_then(|t| t.as_str()).unwrap_or(app).to_string();
+        let i = inst.get(app);
+        out.push(Game {
+            key: format!("epic:{app}"), platform: "epic".into(), store_id: app.to_string(), title: Some(title),
+            catalog_item_id: meta.get("id").and_then(|x| x.as_str()).map(String::from),
+            installed: i.is_some(),
+            install_dir: i.and_then(|x| x.get("install_path")).and_then(|p| p.as_str()).map(String::from),
+            size_bytes: i.and_then(|x| x.get("install_size")).and_then(|s| s.as_u64()),
+            launch: Some(Launch::new("legendary", app)),
+            install: Some(Launch::new("legendary", app)),
+            remote_art: Some(images(&meta)),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lignes_de_progression() {
+        let mut p = Progress::default();
+        assert!(parse_line("[cli] INFO: Download size: 2048.00 MiB (Compression savings: 10.0%)", &mut p));
+        assert!(parse_line("[DLManager] INFO: = Progress: 12.34% (123/1000), Running for 00:00:10, ETA: 00:01:20", &mut p));
+        assert!(parse_line("[DLManager] INFO:  - Downloaded: 256.50 MiB, Written: 300.00 MiB", &mut p));
+        assert!(parse_line("[DLManager] INFO:  + Download\t- 10.00 MiB/s (raw) / 12.00 MiB/s (decompressed)", &mut p));
+        assert_eq!(p.total, 2048 * 1024 * 1024);
+        assert!((p.pct - 12.34).abs() < 0.01);
+        assert_eq!(p.bytes, (256.5 * 1024.0 * 1024.0) as u64);
+        assert_eq!(p.speed, 10.0 * 1024.0 * 1024.0);
+        assert_eq!(p.eta.as_deref(), Some("00:01:20"));
+    }
+    #[test]
+    fn jeux_possedes_et_installes() {
+        let owned: Vec<Value> = serde_json::from_str(r#"[{"app_name":"Fortnite","app_title":"Fortnite","metadata":{"id":"4fe","keyImages":[{"type":"DieselGameBoxTall","url":"https://x/t.jpg"}]}},{"app_name":"Dlc1","app_title":"DLC","metadata":{"mainGameItem":{}}}]"#).unwrap();
+        let installed: Vec<Value> = serde_json::from_str(r#"[{"app_name":"Fortnite","install_path":"D:\\Games\\Fortnite","install_size":30000000000}]"#).unwrap();
+        let g = parse_games(&owned, &installed);
+        assert_eq!(g.len(), 1);
+        assert!(g[0].installed);
+        assert_eq!(g[0].launch.as_ref().unwrap().kind, "legendary");
+        assert_eq!(g[0].remote_art.as_ref().unwrap().cover.as_deref(), Some("https://x/t.jpg"));
+    }
+}

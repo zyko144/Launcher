@@ -57,7 +57,8 @@ function Stores({ onRescan }) {
   const [plats, setPlats] = useState(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState(null);
-  const reload = async () => { setSt(await api.steamStatus()); setPlats(await api.platformsStatus()); };
+  const [epicSt, setEpicSt] = useState(null);
+  const reload = async () => { setSt(await api.steamStatus()); setPlats(await api.platformsStatus()); api.epicStatus().then(setEpicSt).catch(() => {}); };
   useEffect(() => { reload(); }, []);
   const run = async (name, fn) => {
     setBusy(name); setErr(null);
@@ -115,15 +116,17 @@ function Stores({ onRescan }) {
       </Panel>
 
       <Panel i={1}>
-        <div className="store-head"><PlatformIcon platform="epic" size={30} /><div><h2>Epic Games <span className="step-tag">conseillé</span></h2><p>{epic.count ? `${epic.count} jeux trouvés, installés et possédés.` : 'Aucun jeu trouvé pour l’instant.'}</p></div></div>
+        <div className="store-head"><PlatformIcon platform="epic" size={30} /><div><h2>Epic Games <span className="step-tag">conseillé</span></h2><p>{epicSt && epicSt.account ? `Connecté : ${epicSt.account} · ${epic.count} jeux` : epic.count ? `${epic.count} jeux trouvés sur ce PC` : 'Pas encore connecté.'}</p></div></div>
         <Steps items={[
-          { text: <>Ouvre Epic Games et connecte-toi à ton compte.</>, done: epic.count > 0 },
-          { text: <>Laisse Epic ouvert quelques secondes : il enregistre la liste de tes jeux sur le PC.</>, done: epic.count > 0 },
-          { text: <>Clique sur <b>Vérifier</b>. Si rien n’apparaît, lance un <b>Scan complet du PC</b> (onglet Bibliothèque).</>, done: epic.count > 0 },
+          { text: <>Clique sur <b>Se connecter à Epic</b> : la page officielle d’Epic s’ouvre, connecte-toi.</>, done: !!(epicSt && epicSt.account) },
+          { text: <>Pulse récupère tous tes jeux Epic, même ceux pas installés.</>, done: !!(epicSt && epicSt.account) && epic.count > 0 },
+          { text: <>Installe et lance-les depuis Pulse. Tu peux désinstaller le launcher Epic.</>, done: false },
         ]} />
         <div className="row">
-          <button className="btn-ghost" onClick={() => api.openLauncher('epic')}>Ouvrir Epic Games</button>
-          <button className="btn-play small-play" disabled={!!busy} onClick={() => run('epic', async () => { await onRescan(); })}><Icon name="refresh" size={15} className={busy === 'epic' ? 'spin' : ''} />Vérifier</button>
+          {epicSt && epicSt.account
+            ? <button className="btn-ghost" disabled={!!busy} onClick={() => run('epic', async () => setEpicSt(await api.epicLogout()))}>Déconnecter</button>
+            : <button className="btn-play small-play" disabled={!!busy} onClick={() => run('epic', async () => { setEpicSt(await api.epicLogin()); })}>{busy === 'epic' ? 'En attente d’Epic…' : 'Se connecter à Epic'}</button>}
+          <button className="btn-ghost" disabled={!!busy} onClick={() => run('epicscan', async () => { await onRescan(); })}><Icon name="refresh" size={15} className={busy === 'epicscan' ? 'spin' : ''} />Actualiser</button>
         </div>
       </Panel>
 

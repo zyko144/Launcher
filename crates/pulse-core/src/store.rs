@@ -24,6 +24,10 @@ pub struct StoreData {
     pub steam: Option<SteamLink>,
     pub steam_accounts: Vec<SteamLink>,
     pub full_scan: Option<bool>,
+    /// Compte Epic relié à Pulse (Pulse installe et lance les jeux Epic lui-même).
+    pub epic_account: Option<String>,
+    /// Dossier où Pulse installe les jeux Epic.
+    pub epic_folder: Option<String>,
     /// Boutique choisie pour lancer un jeu présent sur plusieurs boutiques : titre réduit → clé du jeu.
     pub preferred: BTreeMap<String, String>,
 }

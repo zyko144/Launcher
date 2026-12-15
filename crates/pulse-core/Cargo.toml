@@ -8,7 +8,7 @@ description = "Pulse : lecture des boutiques de jeux, images, fiches, lancement"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
-tokio = { version = "1", features = ["sync", "time", "rt", "macros", "fs"] }
+tokio = { version = "1", features = ["sync", "time", "rt", "macros", "fs", "process", "io-util"] }
 base64 = "0.22"
 url = "2"
 urlencoding = "2"

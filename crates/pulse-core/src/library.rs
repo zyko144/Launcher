@@ -30,6 +30,7 @@ pub struct Library {
     scanning: tokio::sync::Mutex<()>,
     titles_running: Mutex<bool>,
     pub on_update: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub legendary: Mutex<Option<crate::stores::legendary::Legendary>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,7 +42,7 @@ pub struct Platforms { pub detected: BTreeMap<String, usize> }
 
 impl Library {
     pub fn new(store: Arc<Mutex<LocalStore>>, artwork: Arc<Artwork>, demo_dir: Option<PathBuf>, cache_file: PathBuf) -> Arc<Self> {
-        let lib = Arc::new(Library { store, artwork, demo_dir, cache_file, by_store: Mutex::new(BTreeMap::new()), games: Mutex::new(vec![]), steam_path: Mutex::new(None), disk: Mutex::new(disk::DiskScan::default()), disk_running: Mutex::new(false), scanning: tokio::sync::Mutex::new(()), titles_running: Mutex::new(false), on_update: Mutex::new(None) });
+        let lib = Arc::new(Library { store, artwork, demo_dir, cache_file, by_store: Mutex::new(BTreeMap::new()), games: Mutex::new(vec![]), steam_path: Mutex::new(None), disk: Mutex::new(disk::DiskScan::default()), disk_running: Mutex::new(false), scanning: tokio::sync::Mutex::new(()), titles_running: Mutex::new(false), on_update: Mutex::new(None), legendary: Mutex::new(None) });
         if let Some(c) = fs::read_to_string(&lib.cache_file).ok().and_then(|t| serde_json::from_str::<Cache>(&t).ok()) {
             *lib.by_store.lock().unwrap() = c.by_store;
             *lib.disk.lock().unwrap() = c.disk;
@@ -85,7 +86,19 @@ impl Library {
         // Heures officielles de Steam quand on les a (somme des comptes), sinon celles du PC.
         for (id, m) in minutes { if let Some(g) = steam_games.get_mut(&id) { if m > 0 { g.playtime_store_minutes = m; } } }
         let mut all: Vec<Game> = steam_games.into_values().collect();
-        for k in ["epic", "gog", "other"] { all.extend(by.get(k).cloned().unwrap_or_default()); }
+        // Epic : la liste du compte relié à Pulse d'abord, complétée par ce que le launcher Epic a installé.
+        let mut epic: BTreeMap<String, Game> = by.get("legendary").cloned().unwrap_or_default().into_iter().map(|g| (g.store_id.to_lowercase(), g)).collect();
+        for g in by.get("epic").cloned().unwrap_or_default() {
+            match epic.get_mut(&g.store_id.to_lowercase()) {
+                Some(l) => {
+                    if !l.installed && g.installed { l.installed = true; l.install_dir = g.install_dir.clone(); l.size_bytes = g.size_bytes; l.launch = g.launch.clone(); }
+                    if l.remote_art.is_none() { l.remote_art = g.remote_art.clone(); }
+                }
+                None => { epic.insert(g.store_id.to_lowercase(), g); }
+            }
+        }
+        all.extend(epic.into_values());
+        for k in ["gog", "other"] { all.extend(by.get(k).cloned().unwrap_or_default()); }
         for g in all.iter_mut() {
             if g.needs_title {
                 if let Some(t) = self.artwork.cached_title(&g.store_id) {
@@ -139,6 +152,15 @@ impl Library {
             }));
         }
         for t in tasks { let _ = t.await; }
+        // Compte Epic relié à Pulse : jeux possédés et installés par Pulse.
+        let leg = self.legendary.lock().unwrap().clone();
+        let linked = self.store.lock().unwrap().data.epic_account.is_some();
+        if let (Some(l), true, None) = (leg, linked, &self.demo_dir) {
+            let games = l.games().await;
+            if !games.is_empty() { self.by_store.lock().unwrap().insert("legendary".into(), games); }
+        } else if !linked { self.by_store.lock().unwrap().remove("legendary"); }
+        self.rebuild();
+        self.notify();
         self.save_cache();
         let me = self.clone();
         tokio::spawn(async move { me.resolve_titles().await });

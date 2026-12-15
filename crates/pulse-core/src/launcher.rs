@@ -129,6 +129,12 @@ pub async fn cancel_steam_download(steam: &Path, app_id: &str) -> bool {
     removed
 }
 
+/// Espace libre et total du disque qui contient ce dossier.
+pub fn disk_free(p: &Path) -> (u64, u64) {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks.list().iter().filter(|d| p.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| (d.available_space(), d.total_space())).unwrap_or((0, 0))
+}
+
 /// Bibliothèques Steam avec l'espace libre de leur disque.
 pub fn steam_libraries(steam: &Path) -> Vec<(PathBuf, u64, u64)> {
     let disks = sysinfo::Disks::new_with_refreshed_list();
@@ -202,7 +208,7 @@ impl Runner {
     }
 
     /// Le jeu tourne quand un programme de son dossier est ouvert ; le temps est compté jusqu'à sa fermeture.
-    fn track(self: &Arc<Self>, g: Game) {
+    pub fn track(self: &Arc<Self>, g: Game) {
         let me = self.clone();
         let Some(dir) = g.install_dir.clone() else {
             tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(15)).await; (me.on_state)(&g.key, "idle"); });
