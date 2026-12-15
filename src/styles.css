@@ -239,9 +239,9 @@ img { -webkit-user-drag: none; }
 @media (max-height: 760px) { .home-hero { bottom: 210px; } .hero-title { font-size: clamp(56px, 8vw, 120px); } }
 
 /* accueil + bibliothèque sur une page qui défile */
-.feed { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scroll-snap-type: y proximity; scroll-behavior: auto; }
-.feed-hero { position: relative; height: 100vh; scroll-snap-align: start; transform-origin: 30% 70%; will-change: opacity, transform, filter; }
-.feed-lib { position: relative; min-height: 100vh; scroll-snap-align: start; padding: 96px 48px 64px 110px; }
+.feed { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.feed-hero { position: relative; height: 100vh; transform-origin: 30% 70%; will-change: opacity, transform, filter; }
+.feed-lib { position: relative; min-height: 100vh; padding: 96px 48px 64px 110px; }
 .scroll-hint { position: absolute; left: 112px; bottom: 40px; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 10px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); color: var(--muted); font-weight: 600; font-size: 12px; cursor: pointer; transition: color 0.2s, background 0.2s; }
 .scroll-hint:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
 .scroll-hint svg { animation: nudge 2.2s var(--ease) infinite; }
@@ -317,3 +317,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px; mar
 .g-wp-label { position: absolute; left: 10px; bottom: 9px; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); }
 .back { z-index: 30; }
 @media (max-width: 1180px) { .g-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.crash { position: absolute; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: rgba(5, 6, 10, 0.9); }
+.crash > div { max-width: 640px; padding: 28px; border-radius: 22px; }
+.crash pre { white-space: pre-wrap; font-size: 12px; color: #ff9a8a; max-height: 240px; overflow: auto; user-select: text; }

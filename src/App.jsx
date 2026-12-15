@@ -46,7 +46,9 @@ export default function App() {
   const games = lib.games;
   const byKey = useMemo(() => new Map(games.map((g) => [g.key, g])), [games]);
   const focus = byKey.get(focusKey) || null;
-  const current = byKey.get(gameKey) || null;
+  const lastGame = useRef(null);
+  const current = byKey.get(gameKey) || (lastGame.current && lastGame.current.key === gameKey ? lastGame.current : null);
+  if (current) lastGame.current = current;
 
   // Bibliothèque
   useEffect(() => {
@@ -132,7 +134,7 @@ export default function App() {
     catch (e) { flash(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
   };
   const favorite = async (g) => { await api.setFavorite(g.key, !g.favorite); if (session) setTimeout(() => syncRef.current(), 400); };
-  const openGame = (g) => { setGameKey(g.key); setPage('game'); };
+  const openGame = (g) => { lastGame.current = g; setGameKey(g.key); setPage('game'); };
   const go = (p) => {
     if ((p === 'home' || p === 'library') && inFeed) { setScrollReq({ to: p, t: Date.now() }); setSection(p); return; }
     if (p === 'home' || p === 'library') { feedScroll.current = null; setSection(p); setPage(p); return; }

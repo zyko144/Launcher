@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('pulse', {
   mergeCloud: (rows) => ipcRenderer.invoke('cloud:merge', rows),
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   win: (action) => ipcRenderer.send('win', action),
+  logError: (text) => ipcRenderer.send('log:error', text),
   steamStatus: () => ipcRenderer.invoke('steam:status'),
   steamConnect: (id, persona) => ipcRenderer.invoke('steam:connect', id, persona),
   steamLogin: () => ipcRenderer.invoke('steam:login'),

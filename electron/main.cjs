@@ -40,8 +40,8 @@ function send(channel, ...a) { if (win && !win.isDestroyed()) win.webContents.se
 
 let pushTimer = null;
 function pushLibrary() {
-  clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => send('library:update', { games: library.view(), platforms: library.platforms }), 250);
+  if (pushTimer) return; // au plus une mise à jour toutes les 0,9 s
+  pushTimer = setTimeout(() => { pushTimer = null; send('library:update', { games: library.view(), platforms: library.platforms }); }, 900);
 }
 artwork.onUpdate = pushLibrary;
 library.onUpdate = pushLibrary;
@@ -173,6 +173,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('cloud:merge', (_e, rows) => { store.merge(rows); pushLibrary(); return { playtime: store.data.playtime, lastPlayed: store.data.lastPlayed, favorites: store.data.favorites }; });
   ipcMain.handle('shell:open', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
+  ipcMain.on('log:error', (_e, text) => log('interface', String(text).slice(0, 4000)));
   ipcMain.on('win', (_e, action) => {
     if (!win) return;
     if (action === 'min') win.minimize();
