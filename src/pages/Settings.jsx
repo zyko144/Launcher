@@ -95,8 +95,8 @@ function SteamPanel() {
               <button className="btn-ghost" disabled={busy} onClick={() => run(api.steamDisconnect)}>Déconnecter</button>
             </div>
           </div>
-          {c.error === 'private' && <div className="warn">Ton profil Steam cache tes jeux. Dans Steam : Profil › Modifier le profil › Paramètres de confidentialité › « Détails des jeux » sur Public. Ou ajoute une clé API Steam ci-dessous.</div>}
-          {c.error && c.error !== 'private' && <div className="warn">Steam ne répond pas pour l'instant ({c.error}). Réessaie avec Actualiser.</div>}
+          {c.error === 'private' && <div className="warn">Ton profil Steam est privé : mets « Détails des jeux » en Public dans Steam (Profil › Modifier › Confidentialité).</div>}
+          {c.error && c.error !== 'private' && <div className="warn">Erreur de connexion à Steam. Réessaie avec Actualiser.</div>}
         </>
       ) : (
         <div className="row">

@@ -177,8 +177,7 @@ impl Runner {
     pub fn new(on_state: StateCb, on_session: SessionCb) -> Arc<Self> { Arc::new(Runner { on_state, on_session, sessions: Mutex::new(HashSet::new()) }) }
 
     pub async fn launch(self: &Arc<Self>, g: &Game, steam: Option<&Path>) -> Result<(), String> {
-        let title = g.title.clone().unwrap_or_default();
-        let l = g.launch.clone().ok_or_else(|| format!("Pas de moyen connu de lancer « {title} »."))?;
+        let l = g.launch.clone().ok_or_else(|| "Ce jeu ne peut pas être lancé depuis Pulse.".to_string())?;
         (self.on_state)(&g.key, "launching");
         match l.kind.as_str() {
             "steam" => { ensure_steam_silent(steam).await; open::that_detached(&l.target).map_err(|e| e.to_string())?; }
@@ -186,7 +185,7 @@ impl Runner {
             "uri" => { open::that_detached(&l.target).map_err(|e| e.to_string())?; }
             _ => {
                 let exe = if l.kind == "exe" { Some(PathBuf::from(&l.target)) } else { biggest_exe(Path::new(&l.target)) };
-                let exe = exe.filter(|e| e.exists()).ok_or_else(|| format!("Exécutable introuvable pour « {title} »."))?;
+                let exe = exe.filter(|e| e.exists()).ok_or_else(|| "Jeu introuvable sur le disque : réinstalle-le.".to_string())?;
                 let cwd = l.cwd.map(PathBuf::from).or_else(|| exe.parent().map(|p| p.to_path_buf()));
                 spawn_detached(&exe, &l.args, cwd.as_deref()).map_err(|e| e.to_string())?;
             }
@@ -196,8 +195,7 @@ impl Runner {
     }
 
     pub async fn install(&self, g: &Game, steam: Option<&Path>) -> Result<(), String> {
-        let title = g.title.clone().unwrap_or_default();
-        let i = g.install.clone().ok_or_else(|| format!("Installe « {title} » depuis son launcher."))?;
+        let i = g.install.clone().ok_or_else(|| "Ce jeu s'installe depuis son launcher.".to_string())?;
         if i.kind == "steam" { ensure_steam_silent(steam).await; }
         if i.kind == "epic" { ensure_epic_silent().await; }
         open::that_detached(&i.target).map_err(|e| e.to_string())

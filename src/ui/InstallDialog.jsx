@@ -17,7 +17,7 @@ export function InstallDialog({ game, onClose, onStart }) {
       setPick(best ? best.path : null);
     });
   }, []);
-  const go = async () => { setBusy(true); try { await onStart(game, pick); onClose(); } finally { setBusy(false); } };
+  const go = async () => { setBusy(true); try { const l = (libs || []).find((x) => x.path === pick); await onStart(game, pick, l ? l.free : null); onClose(); } finally { setBusy(false); } };
   return (
     <motion.div className="modal-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <motion.div className="modal glass" role="dialog" aria-label={`Installer ${game.title}`} initial={{ y: 20, scale: 0.97, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 10, opacity: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>

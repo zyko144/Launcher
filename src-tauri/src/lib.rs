@@ -92,10 +92,10 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
     if p.demo { return Ok(true); }
     let sp = p.library.steam_path.lock().unwrap().clone();
     if g.platform == "steam" {
-        let Some(steam_dir) = sp.clone() else { return Err("Steam n'est pas installé sur ce PC.".into()) };
+        let Some(steam_dir) = sp.clone() else { return Err("Steam n'est pas installé.".into()) };
         let lib = library.map(PathBuf::from).unwrap_or_else(|| steam_dir.clone());
         let owner = p.store.lock().unwrap().data.steam.as_ref().map(|s| s.steam_id.clone());
-        steam::write_install_manifest(&lib, &g.store_id, g.title.as_deref().unwrap_or("Game"), owner.as_deref()).map_err(|e| format!("Impossible d'écrire dans la bibliothèque Steam : {e}"))?;
+        steam::write_install_manifest(&lib, &g.store_id, g.title.as_deref().unwrap_or("Game"), owner.as_deref()).map_err(|_| "Impossible d'installer sur ce disque : choisis-en un autre.".to_string())?;
         let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
         pulse_core::launcher::restart_steam_silent(Some(&steam_dir)).await;
         watch_install(p.inner().clone(), g);
@@ -195,7 +195,7 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).min(100.0) } else { 0.0 };
                     let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": done, "total": total, "paused": paused } }));
                 }
-                None if start.elapsed() > Duration::from_secs(900) => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": null })); break; }
+                None if start.elapsed() > Duration::from_secs(900) => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Le téléchargement n'a pas démarré : vérifie ta connexion." } })); break; }
                 None => {}
             }
             if start.elapsed() > Duration::from_secs(6 * 3600) { break; }

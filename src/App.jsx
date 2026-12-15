@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion'
 import { api, isDemo } from './api.js';
 import { supabase, loadProfile, pullLibrary, pushLibrary } from './cloud.js';
 import { accentFor } from './accent.js';
+import { simpleError } from './errors.js';
 import { Backdrop } from './ui/Backdrop.jsx';
 import { TopBar, Rail } from './ui/Chrome.jsx';
 import { Palette } from './ui/Palette.jsx';
@@ -41,6 +42,7 @@ export default function App() {
   const [progress, setProgress] = useState({});
   const [installFor, setInstallFor] = useState(null);
   const [failures, setFailures] = useState({});
+  const dlRoom = useRef({});
   const [steamSetup, setSteamSetup] = useState(false);
   const askSteam = () => { try { if (localStorage.getItem('pulse-steam-asked')) return; localStorage.setItem('pulse-steam-asked', '1'); } catch {} setSteamSetup(true); };
   const [update, setUpdate] = useState(null);
@@ -76,9 +78,7 @@ export default function App() {
         setStates((s) => ({ ...s, [key]: st }));
         if (st === 'failed') {
           const g = gamesRef.current.find((x) => x.key === key);
-          const msg = g && g.owned === false
-            ? `${g.title} ne s'est pas lancé : il appartient à un autre compte Steam. Connecte-toi à ce compte dans Steam pour y jouer.`
-            : `${g ? g.title : 'Le jeu'} ne s'est pas lancé au bout de 2 minutes. Vérifie dans son launcher qu'il est bien installé et à jour.`;
+          const msg = g && g.owned === false ? "Ce jeu n'est pas dans ta bibliothèque Steam." : "Le jeu ne s'est pas lancé.";
           setFailures((f) => ({ ...f, [key]: msg }));
           flashRef.current(msg);
         }
@@ -91,6 +91,11 @@ export default function App() {
         const now = Date.now();
         let speed = prev && prev.speed ? prev.speed : 0;
         if (pr && prev && pr.bytes > prev.bytes && now > prev.t) speed = speed * 0.6 + ((pr.bytes - prev.bytes) / ((now - prev.t) / 1000)) * 0.4;
+        if (pr && pr.error) { setFailures((f) => ({ ...f, [key]: pr.error })); return { ...s, [key]: null }; }
+        const room = dlRoom.current[key];
+        if (pr && !pr.done && room != null && pr.total > 0 && pr.total - (pr.bytes || 0) > room) {
+          setFailures((f) => ({ ...f, [key]: 'Plus assez de place sur le disque.' }));
+        }
         return { ...s, [key]: pr ? { ...pr, t: now, speed } : null };
       })),
     ];
@@ -166,22 +171,24 @@ export default function App() {
     if (!update || !update.url) return;
     setUpdating(true);
     flash('Téléchargement de la mise à jour… Pulse va redémarrer tout seul.');
-    try { await api.installUpdate(update.url); } catch (e) { setUpdating(false); flash(String(e.message || e)); }
+    try { await api.installUpdate(update.url); } catch (e) { setUpdating(false); flash(simpleError(e)); }
   };
   const play = async (g) => {
     setFocusKey(g.key);
     setFailures((f) => ({ ...f, [g.key]: null }));
     try { await api.launch(g.key); flash(`${g.title} se lance…`); }
     catch (e) {
-      const msg = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      const msg = simpleError(e);
       setStates((s) => ({ ...s, [g.key]: 'idle' }));
       setFailures((f) => ({ ...f, [g.key]: msg }));
       flash(msg);
     }
   };
-  const startInstall = async (g, library) => {
+  const startInstall = async (g, library, free) => {
+    if (free != null) dlRoom.current[g.key] = free;
+    setFailures((f) => ({ ...f, [g.key]: null }));
     try { await api.install(g.key, library); flash(g.platform === 'steam' ? `Téléchargement de ${g.title} lancé` : `Installation de ${g.title} demandée à son launcher`); }
-    catch (e) { flash(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+    catch (e) { flash(simpleError(e)); }
   };
   const install = (g) => { if (g.platform === 'steam') setInstallFor(g); else startInstall(g); };
   const prefer = async (g, key) => {
@@ -204,7 +211,7 @@ export default function App() {
     if (!window.confirm(`Arrêter le téléchargement de ${g.title} ? Ce qui a été téléchargé sera supprimé.`)) return;
     setProgress((s) => ({ ...s, [g.key]: null }));
     flash(`Téléchargement de ${g.title} arrêté`);
-    try { await api.cancelDownload(g.key); } catch (e) { flash(String(e.message || e)); }
+    try { await api.cancelDownload(g.key); } catch (e) { flash(simpleError(e)); }
   };
   const downloads = Object.entries(progress).filter(([, v]) => v && !v.done).map(([k, v]) => ({ game: byKey.get(k), progress: v })).filter((x) => x.game);
   const favorite = async (g) => { await api.setFavorite(g.key, !g.favorite); if (session) setTimeout(() => syncRef.current(), 400); };
