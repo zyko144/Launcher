@@ -151,6 +151,16 @@ fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
         let mut last = std::time::Instant::now() - Duration::from_secs(5);
         let log = p.data_dir.join("logs").join("epic-install.log");
         p.library.epic_busy.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // Session Epic encore valide ? Sinon on le dit clairement.
+        if p.legendary.session_ok().await.is_none() {
+            p.library.epic_busy.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            p.epic_jobs.lock().unwrap().remove(&g.key);
+            { let mut s = p.store.lock().unwrap(); s.data.epic_account = None; s.save(); }
+            log_to(&p.data_dir, "epic : session refusée avant installation");
+            let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Ta connexion Epic a expiré : reconnecte-toi dans Réglages › Boutiques › Epic." } }));
+            p.update.notify_one();
+            return;
+        }
         let r = p.legendary.install(&g.store_id, &folder, &log, move |pr| {
             if last.elapsed() < Duration::from_millis(700) { return; }
             last = std::time::Instant::now();

@@ -12,13 +12,14 @@ pub const DOWNLOADS: [&str; 2] = ["https://github.com/derrod/legendary/releases/
 pub const LOGIN_URL: &str = "https://legendary.gl/epiclogin";
 
 #[derive(Clone)]
-pub struct Legendary { pub exe: PathBuf, pub config: PathBuf }
+pub struct Legendary { pub exe: PathBuf, pub config: PathBuf, /// Une seule commande Legendary à la fois (sinon la session Epic peut sauter).
+    lock: std::sync::Arc<tokio::sync::Mutex<()>> }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Progress { pub pct: f64, pub bytes: u64, pub total: u64, pub speed: f64, pub eta: Option<String> }
 
 impl Legendary {
-    pub fn new(tools: &Path, config: &Path) -> Self { Legendary { exe: tools.join("legendary.exe"), config: config.to_path_buf() } }
+    pub fn new(tools: &Path, config: &Path) -> Self { Legendary { exe: tools.join("legendary.exe"), config: config.to_path_buf(), lock: Default::default() } }
 
     pub fn available(&self) -> bool { self.exe.exists() }
 
@@ -47,13 +48,14 @@ impl Legendary {
 
     pub fn command(&self, args: &[&str]) -> tokio::process::Command {
         let mut c = tokio::process::Command::new(&self.exe);
-        c.args(args).env("LEGENDARY_CONFIG_PATH", &self.config).env("PYTHONIOENCODING", "utf-8").stdin(Stdio::null());
+        c.args(args).env("LEGENDARY_CONFIG_PATH", &self.config).env("PYTHONIOENCODING", "utf-8").env("PYTHONUNBUFFERED", "1").stdin(Stdio::null());
         #[cfg(windows)]
         c.creation_flags(0x0800_0000); // pas de console
         c
     }
 
     async fn json(&self, args: &[&str]) -> Option<Value> {
+        let _g = self.lock.lock().await;
         let out = self.command(args).output().await.ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
         let start = text.find(['[', '{'])?;
@@ -67,8 +69,14 @@ impl Legendary {
         v.get("account").and_then(|a| a.as_str()).filter(|a| !a.is_empty() && *a != "<not logged in>").map(String::from)
     }
 
+    /// Vérifie la session Epic en ligne : Some(nom) si elle marche encore.
+    pub async fn session_ok(&self) -> Option<String> {
+        let v = self.json(&["status", "--json"]).await?;
+        v.get("account").and_then(|a| a.as_str()).filter(|a| !a.is_empty() && *a != "<not logged in>").map(String::from)
+    }
+
     pub async fn login(&self, code: &str) -> Result<String, String> {
-        let out = self.command(&["auth", "--code", code]).output().await.map_err(|e| e.to_string())?;
+        let out = { let _g = self.lock.lock().await; self.command(&["auth", "--code", code]).output().await.map_err(|e| e.to_string())? };
         let _ = out;
         self.account().await.ok_or_else(|| "login".to_string())
     }
@@ -76,7 +84,7 @@ impl Legendary {
     /// Reprend la connexion du launcher Epic de ce PC (s'il est connecté).
     pub async fn import_epic_login(&self) -> Option<String> {
         if let Some(a) = self.account().await { return Some(a); }
-        let _ = self.command(&["-y", "auth", "--import"]).output().await;
+        { let _g = self.lock.lock().await; let _ = self.command(&["-y", "auth", "--import"]).output().await; }
         self.account().await
     }
 
@@ -104,7 +112,8 @@ impl Legendary {
         if let Some(f) = logf.as_mut() { let _ = writeln!(f, "\n=== {} install {app} -> {}", crate::model::now_iso(), folder.display()); }
         if let Some(parent) = folder.parent() { let _ = std::fs::create_dir_all(parent); }
         let folder_s = folder.to_string_lossy().into_owned();
-        let mut child = self.command(&["-y", "install", app, "--game-folder", &folder_s, "--skip-sdl"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let _g = self.lock.lock().await;
+        let mut child = self.command(&["-y", "-v", "install", app, "--game-folder", &folder_s, "--skip-sdl"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         let stderr = child.stderr.take();
         let stdout = child.stdout.take();
         *pid.lock().unwrap() = child.id();
@@ -121,7 +130,7 @@ impl Legendary {
         while let Some(line) = rx.recv().await {
             if let Some(f) = logf.as_mut() { let _ = writeln!(f, "{line}"); }
             let up = line.to_uppercase();
-            if up.contains("ERROR") || up.contains("CRITICAL") || up.contains("FATAL") || up.contains("FAILURE") || up.contains("EXCEPTION") { last_err = Some(line.trim().to_string()); }
+            if up.contains(": ERROR:") || up.contains(": CRITICAL:") || up.contains("! FAILURE") || up.contains("TRACEBACK") || (up.contains("ERROR") && !up.contains("DEBUG")) { last_err = Some(line.trim().to_string()); }
             if parse_line(&line, &mut p) { on_progress(p.clone()); }
             let low = line.to_lowercase();
             if low.contains("finished installation") { finished = true; }
@@ -160,6 +169,7 @@ impl Legendary {
 
     /// Jeu déjà installé par le launcher Epic : on le confie à Pulse sans rien retélécharger.
     pub async fn import(&self, app: &str, path: &str) -> bool {
+        let _g = self.lock.lock().await;
         self.command(&["-y", "import", app, path, "--skip-dlcs"]).output().await.map(|o| o.status.success()).unwrap_or(false)
     }
 }
