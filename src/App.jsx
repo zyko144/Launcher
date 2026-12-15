@@ -79,7 +79,13 @@ export default function App() {
   gamesRef.current = lib.games;
 
   const games = lib.games;
-  const byKey = useMemo(() => new Map(games.map((g) => [g.key, g])), [games]);
+  // Chaque copie d'un jeu (Steam, Epic…) mène à la même carte : changer de boutique ne change pas de jeu affiché.
+  const byKey = useMemo(() => {
+    const m = new Map();
+    for (const g of games) for (const v of g.variants || []) m.set(v.key, g);
+    for (const g of games) m.set(g.key, g);
+    return m;
+  }, [games]);
   const focus = byKey.get(focusKey) || null;
   const lastGame = useRef(null);
   const current = byKey.get(gameKey) || games.find((g) => g.variants && g.variants.some((v) => v.key === gameKey)) || (lastGame.current && lastGame.current.key === gameKey ? lastGame.current : null);
@@ -296,7 +302,7 @@ export default function App() {
       <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence initial={false}>
-        <motion.main key={page === 'game' ? `game-${gameKey}` : page === 'storegame' ? `sg-${storeItem && storeItem.appId}` : inFeed ? 'feed' : page} className="page" {...pageMotion}>
+        <motion.main key={page === 'game' ? `game-${current ? current.title : gameKey}` : page === 'storegame' ? `sg-${storeItem && storeItem.appId}` : inFeed ? 'feed' : page} className="page" {...pageMotion}>
           {inFeed && (
             <Feed section={section} onSection={setSection} scrollReq={scrollReq} dim={dim}
               initialScroll={feedScroll.current} saveScroll={(v) => { feedScroll.current = v; }}

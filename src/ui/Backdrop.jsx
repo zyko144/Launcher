@@ -5,7 +5,8 @@ import { Generated } from './GameArt.jsx';
 export function Backdrop({ game, dim }) {
   // dim : valeur animée de 0 (image nette) à 1 (floutée et assombrie), suit le défilement.
   const src = game ? game.art.wallpaper || game.art.hero || game.art.cover : null;
-  const id = game ? `${game.key}|${src || 'gen'}` : 'none';
+  // Même jeu sur une autre boutique : pas de changement d'image.
+  const id = game ? `${game.title || game.key}|${src ? 'img' : 'gen'}` : 'none';
   return (
     <div className="backdrop">
       <AnimatePresence initial={false}>
