@@ -123,6 +123,9 @@ jobs:
           gh release create dernier @files --prerelease `
             --title "Pulse $v ($sha)" `
             --notes "Construit automatiquement ($sha), version Rust (Tauri). Windows 10/11 64 bits. « Pulse-Setup » s'installe, « Pulse-portable » se lance sans installation. Les fichiers ne sont pas signés : Windows SmartScreen peut afficher « Informations complémentaires » puis « Exécuter quand même »."
+          # Parfois la version reste en brouillon (invisible) : on la publie toujours.
+          Start-Sleep -Seconds 3
+          gh release edit dernier --draft=false --prerelease
 
   manette:
     runs-on: windows-latest
