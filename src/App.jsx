@@ -15,7 +15,7 @@ const ease = [0.22, 1, 0.36, 1];
 const pageMotion = {
   initial: { opacity: 0, scale: 0.985, filter: 'blur(10px)' },
   animate: { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.5, ease } },
-  exit: { opacity: 0, scale: 1.01, filter: 'blur(8px)', transition: { duration: 0.28, ease } },
+  exit: { opacity: 0, scale: 1.01, filter: 'blur(8px)', pointerEvents: 'none', transition: { duration: 0.3, ease } },
 };
 
 export default function App() {
@@ -185,7 +185,7 @@ export default function App() {
         solid={(inFeed && section === 'library') || page === 'settings' || page === 'game'} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence initial={false}>
         <motion.main key={page === 'game' ? `game-${gameKey}` : inFeed ? 'feed' : page} className="page" {...pageMotion}>
           {inFeed && (
             <Feed section={section} onSection={setSection} scrollReq={scrollReq} dim={dim}
