@@ -171,7 +171,7 @@ fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
         let log = p.data_dir.join("logs").join("epic-install.log");
         p.library.epic_busy.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // Session Epic encore valide ? Sinon on le dit clairement.
-        if p.legendary.session_ok().await.is_none() {
+        if p.legendary.session_expired().await {
             p.library.epic_busy.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             p.epic_jobs.lock().unwrap().remove(&g.key);
             { let mut s = p.store.lock().unwrap(); s.data.epic_account = None; s.save(); }
@@ -634,7 +634,11 @@ async fn steam_login(p: S<'_>) -> Result<Value, String> {
 // ---------- Epic Games par Pulse ----------
 
 #[tauri::command]
-fn epic_status(p: S<'_>) -> Value { epic_status_of(&p) }
+async fn epic_status(p: S<'_>) -> Result<Value, String> {
+    // Connexion Epic détectée toute seule (session de Pulse ou launcher Epic connecté sur le PC).
+    if p.store.lock().unwrap().data.epic_account.is_none() && epic_auto(&p).await { p.library.scan().await; p.update.notify_one(); }
+    Ok(epic_status_of(&p))
+}
 
 fn epic_status_of(p: &Pulse) -> Value {
     let s = p.store.lock().unwrap().data.clone();
@@ -745,6 +749,13 @@ fn service_exists(name: &str) -> bool {
 /// Si le launcher Epic est déjà connecté sur ce PC, Pulse reprend la connexion tout seul.
 async fn epic_auto(p: &Pulse) -> bool {
     if p.store.lock().unwrap().data.epic_account.is_some() { return true; }
+    // Pulse est encore connecté à Epic (session gardée par Legendary) : on la reprend sans rien demander.
+    if p.legendary.available() {
+        if let Some(name) = p.legendary.account().await {
+            { let mut s = p.store.lock().unwrap(); s.data.epic_account = Some(name); s.save(); }
+            return true;
+        }
+    }
     if Legendary::epic_launcher_logged() {
         if p.legendary.ensure(&p.client).await.is_err() { return false; }
         if let Some(name) = p.legendary.import_epic_login().await {
@@ -781,7 +792,7 @@ async fn epic_login(p: S<'_>) -> Result<Value, String> {
             true
         })
         .build().map_err(err)?;
-    const JS: &str = r#"(function(){try{if(window.__pulseSent)return;var d=document.documentElement;var t=((d&&d.textContent)||'')+' '+((document.body&&document.body.innerText)||'');var m=t.match(/authorizationCode\W{1,6}([0-9a-f]{32})/i);if(m){window.__pulseSent=1;location.href='https://pulse.invalid/epic?c='+m[1];}}catch(e){}})();"#;
+    const JS: &str = r#"(function(){try{if(window.__pulseSent)return;var d=document.documentElement;var t=((d&&d.textContent)||'')+' '+((document.body&&document.body.innerText)||'');var m=t.match(/authorizationCode\W{1,6}([0-9a-f]{32})/i);if(m){window.__pulseSent=1;try{document.title='Pulse';document.body.innerHTML='<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0b10;color:#fff;font:600 22px system-ui">Connecté à Epic ✓ — retour dans Pulse…</div>';}catch(e){}setTimeout(function(){location.href='https://pulse.invalid/epic?c='+m[1];},900);}}catch(e){}})();"#;
     let mut code = None;
     for _ in 0..900 {
         if let Ok(c) = rx.try_recv() { code = Some(c); break; }
@@ -791,7 +802,7 @@ async fn epic_login(p: S<'_>) -> Result<Value, String> {
     }
     if code.is_none() { if let Ok(c) = rx.try_recv() { code = Some(c); } }
     let _ = w.destroy();
-    let Some(code) = code else { return Ok(epic_status(p)) };
+    let Some(code) = code else { return Ok(epic_status_of(&p)) };
     epic_finish(&p, &code).await
 }
 
@@ -819,7 +830,7 @@ async fn epic_logout(p: S<'_>) -> Result<Value, String> {
     { let mut s = p.store.lock().unwrap(); s.data.epic_account = None; s.save(); }
     p.library.scan().await;
     p.update.notify_one();
-    Ok(epic_status(p))
+    Ok(epic_status_of(&p))
 }
 
 /// Emplacements possibles pour installer un jeu : bibliothèques Steam, ou disques pour les jeux Epic.

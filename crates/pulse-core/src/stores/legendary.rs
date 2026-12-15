@@ -96,10 +96,13 @@ impl Legendary {
         }
     }
 
-    /// Vérifie la session Epic en ligne : Some(nom) si elle marche encore.
-    pub async fn session_ok(&self) -> Option<String> {
-        let v = self.json(&["status", "--json"]).await?;
-        v.get("account").and_then(|a| a.as_str()).filter(|a| !a.is_empty() && *a != "<not logged in>").map(String::from)
+    /// Session Epic expirée ? Seulement si Legendary le dit clairement (une coupure réseau ne déconnecte pas).
+    /// Legendary renouvelle la session tout seul à chaque utilisation : elle ne devrait pas expirer.
+    pub async fn session_expired(&self) -> bool {
+        let out = { let _g = self.lock.lock().await; self.command(&["status", "--json"]).output().await.ok() };
+        let Some(out) = out else { return false };
+        let all = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).to_lowercase();
+        all.contains("<not logged in>") || all.contains("no longer valid") || all.contains("no saved credentials") || all.contains("invalid_grant")
     }
 
     pub async fn login(&self, code: &str) -> Result<String, String> {
