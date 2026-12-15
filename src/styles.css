@@ -510,3 +510,4 @@ small.online { color: #57cbde !important; }
 
 .menu-item.danger { color: #ff8a8a; }
 .menu-item { gap: 10px; }
+.menu-item.left, .ctx-menu .menu-item { justify-content: flex-start; }

@@ -96,8 +96,8 @@ function Manage({ game, onVerify, onUninstall }) {
         {open && (
           <motion.div className="var-menu glass" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.18 }}>
             <span className="g-label">Gérer</span>
-            <button className="menu-item" onClick={() => { setOpen(false); onVerify(game); }}><Icon name="shield" size={15} />Vérifier les fichiers</button>
-            <button className="menu-item danger" onClick={() => { setOpen(false); onUninstall(game); }}><Icon name="trash" size={15} />Désinstaller</button>
+            <button className="menu-item left" onClick={() => { setOpen(false); onVerify(game); }}><Icon name="shield" size={15} />Vérifier les fichiers</button>
+            <button className="menu-item left danger" onClick={() => { setOpen(false); onUninstall(game); }}><Icon name="trash" size={15} />Désinstaller</button>
           </motion.div>
         )}
       </AnimatePresence>
