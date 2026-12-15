@@ -48,7 +48,7 @@ impl Legendary {
 
     pub fn command(&self, args: &[&str]) -> tokio::process::Command {
         let mut c = tokio::process::Command::new(&self.exe);
-        c.args(args).env("LEGENDARY_CONFIG_PATH", &self.config).env("PYTHONIOENCODING", "utf-8").env("PYTHONUNBUFFERED", "1").stdin(Stdio::null());
+        c.args(args).env("LEGENDARY_CONFIG_PATH", &self.config).env("PYTHONIOENCODING", "utf-8").env("PYTHONUNBUFFERED", "1").env("PYTHONUTF8", "1").stdin(Stdio::null());
         #[cfg(windows)]
         c.creation_flags(0x0800_0000); // pas de console
         c
@@ -151,7 +151,20 @@ impl Legendary {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         for s in [stderr.map(|e| Box::new(e) as Box<dyn tokio::io::AsyncRead + Unpin + Send>), stdout.map(|o| Box::new(o) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)].into_iter().flatten() {
             let tx = tx.clone();
-            tokio::spawn(async move { let mut lines = BufReader::new(s).lines(); while let Ok(Some(l)) = lines.next_line().await { let _ = tx.send(l); } });
+            // Lecture en octets : une ligne pas en UTF-8 (« ® » en cp1252) ne doit jamais couper la lecture,
+            // sinon Legendary ne peut plus écrire et s'arrête (code 120).
+            tokio::spawn(async move {
+                let mut r = BufReader::new(s);
+                let mut buf = Vec::new();
+                loop {
+                    buf.clear();
+                    match r.read_until(b'\n', &mut buf).await {
+                        Ok(0) => break,
+                        Ok(_) => { for part in String::from_utf8_lossy(&buf).split('\r') { let l = part.trim_end(); if !l.is_empty() { let _ = tx.send(l.to_string()); } } }
+                        Err(_) => { tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+                    }
+                }
+            });
         }
         drop(tx);
         let mut p = Progress { total: disk_total, ..Default::default() };
