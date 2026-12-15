@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { LogoMark } from '../ui/Logo.jsx';
 import { GameArt } from '../ui/GameArt.jsx';
-import { supabase } from '../cloud.js';
+import { supabase, signUpNoMail } from '../cloud.js';
 
 export function Login({ games, onGuest, onClose }) {
   const [mode, setMode] = useState('in');
@@ -24,13 +24,13 @@ export function Login({ games, onGuest, onClose }) {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
       } else {
-        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: { username: username.trim().slice(0, 24) } } });
+        await signUpNoMail(email.trim(), password, username.trim().slice(0, 24));
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
-        if (!data.session) { setMsg({ t: 'Compte créé. Confirme ton adresse avec le lien reçu par mail, puis connecte-toi.' }); setMode('in'); }
       }
     } catch (err) {
       const m = String(err.message || err);
-      setMsg({ err: true, t: /invalid login/i.test(m) ? 'Email ou mot de passe incorrect.' : /already registered/i.test(m) ? 'Un compte existe déjà avec cet email.' : /email not confirmed/i.test(m) ? "Confirme d'abord ton adresse avec le lien reçu par mail." : m });
+      setMsg({ err: true, t: /invalid login/i.test(m) ? 'Email ou mot de passe incorrect.' : /already registered|^exists$/i.test(m) ? "Un compte existe déjà avec cet email (par exemple ton compte Veyro) : connecte-toi avec son mot de passe." : /email not confirmed/i.test(m) ? "Confirme d'abord ton adresse avec le lien reçu par mail." : m });
     } finally { setBusy(false); }
   };
 

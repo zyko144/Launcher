@@ -14,7 +14,7 @@ export function Avatar({ profile, size = 36 }) {
   );
 }
 
-export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing, solid }) {
+export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing, solid, update }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -32,6 +32,11 @@ export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings
         <span className="kbd">Ctrl K</span>
       </button>
       <div className="top-right" ref={ref}>
+        {update && (
+          <motion.button className="update-pill" onClick={update.onClick} disabled={update.busy} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }}>
+            <Icon name={update.busy ? 'loader' : 'download'} size={15} className={update.busy ? 'spin' : ''} />{update.busy ? 'Mise à jour…' : 'Mise à jour'}
+          </motion.button>
+        )}
         <button className="avatar-btn" onClick={() => setOpen((o) => !o)} aria-label="Mon compte" aria-expanded={open}>
           <Avatar profile={profile} size={38} />
         </button>

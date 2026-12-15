@@ -35,6 +35,7 @@ jobs:
       - name: Construire Pulse (Rust + interface)
         env:
           PULSE_SGDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+          PULSE_BUILD_SHA: ${{ github.sha }}
         run: npx tauri build
 
       - name: Captures d'écran (boutiques de démo, vraies images)

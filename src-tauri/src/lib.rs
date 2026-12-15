@@ -298,6 +298,55 @@ async fn steam_login(p: S<'_>) -> Result<Value, String> {
     Ok(steam_status_of(&p))
 }
 
+// ---------- mises à jour ----------
+
+/// Commit de cette version (ajouté à la compilation par la CI).
+const BUILD_SHA: Option<&str> = option_env!("PULSE_BUILD_SHA");
+const RELEASE_API: &str = "https://api.github.com/repos/zyko144/launcher/releases/tags/dernier";
+
+/// Compare cette version à la dernière publiée sur GitHub (Release « dernier »).
+#[tauri::command]
+async fn update_check(p: S<'_>) -> Result<Value, String> {
+    let current = BUILD_SHA.unwrap_or("").to_string();
+    let r: Value = p.client.get(RELEASE_API).header("Accept", "application/vnd.github+json").send().await.map_err(err)?.json().await.map_err(err)?;
+    let target = r.get("target_commitish").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let setup = r.get("assets").and_then(|a| a.as_array()).and_then(|a| a.iter().find(|x| x.get("name").and_then(|n| n.as_str()).map(|n| n.starts_with("Pulse-Setup")).unwrap_or(false))).and_then(|x| x.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
+    let available = !current.is_empty() && !target.is_empty() && target != current && setup.is_some();
+    Ok(json!({
+        "available": available,
+        "current": current.chars().take(7).collect::<String>(),
+        "latest": target.chars().take(7).collect::<String>(),
+        "name": r.get("name").and_then(|v| v.as_str()),
+        "notes": r.get("body").and_then(|v| v.as_str()),
+        "url": setup,
+    }))
+}
+
+/// Télécharge l'installateur, ferme Pulse, installe sans question puis relance Pulse.
+#[tauri::command]
+async fn update_install(p: S<'_>, url: String) -> Result<bool, String> {
+    if !url.starts_with("https://github.com/zyko144/") { return Err("Adresse de mise à jour refusée.".into()); }
+    let bytes = p.client.get(&url).timeout(Duration::from_secs(600)).send().await.map_err(err)?.bytes().await.map_err(err)?;
+    if bytes.len() < 1_000_000 { return Err("Téléchargement incomplet, réessaie.".into()); }
+    let dir = std::env::temp_dir().join("pulse-update");
+    fs::create_dir_all(&dir).map_err(err)?;
+    let setup = dir.join("Pulse-Setup.exe");
+    fs::write(&setup, &bytes).map_err(err)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let script = dir.join("maj.cmd");
+        let body = format!(
+            "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nstart \"\" /wait \"{}\" /P\r\nif exist \"%LOCALAPPDATA%\\Pulse\\Pulse.exe\" (start \"\" \"%LOCALAPPDATA%\\Pulse\\Pulse.exe\") else if exist \"%LOCALAPPDATA%\\Pulse\\pulse.exe\" (start \"\" \"%LOCALAPPDATA%\\Pulse\\pulse.exe\")\r\n",
+            setup.display()
+        );
+        fs::write(&script, body).map_err(err)?;
+        std::process::Command::new("cmd").args(["/c", &script.to_string_lossy()]).creation_flags(0x0800_0000).spawn().map_err(err)?;
+    }
+    p.app.exit(0);
+    Ok(true)
+}
+
 // ---------- fenêtre ----------
 
 #[tauri::command]
@@ -448,7 +497,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win
+            steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win, update_check, update_install
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

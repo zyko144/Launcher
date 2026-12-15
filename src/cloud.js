@@ -39,3 +39,17 @@ export async function pushLibrary(userId, games) {
     await supabase.from('pulse_library').upsert(rows.slice(i, i + 400), { onConflict: 'user_id,game_key' });
   }
 }
+
+// Inscription sans mail de confirmation (fonction Supabase pulse-signup) : le compte est créé déjà validé.
+export async function signUpNoMail(email, password, username) {
+  const r = await fetch(`${URL}/functions/v1/pulse-signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: KEY },
+    body: JSON.stringify({ email, password, username }),
+  });
+  if (r.ok) return true;
+  let code = 'failed';
+  try { code = (await r.json()).error || code; } catch {}
+  const msg = { exists: 'exists', email: "Cette adresse mail n'est pas valide.", password: 'Le mot de passe doit faire au moins 6 caractères.', username: 'Choisis un pseudo (2 caractères minimum).' }[code] || "L'inscription n'a pas marché, réessaie.";
+  throw new Error(msg);
+}

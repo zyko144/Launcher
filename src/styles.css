@@ -339,3 +339,6 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px; mar
 .bar { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+
+.update-pill { height: 36px; padding: 0 14px; border-radius: 99px; border: 0; background: var(--accent); color: #05060a; font-weight: 700; font-size: 12px; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; box-shadow: 0 6px 24px color-mix(in srgb, var(--accent) 45%, transparent); }
+.update-pill:hover { filter: brightness(1.08); }

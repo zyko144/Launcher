@@ -7,7 +7,7 @@ import { platformName, PLATFORMS } from '../format.js';
 
 const ease = [0.22, 1, 0.36, 1];
 
-export function Settings({ profile, email, platforms, onLogout, onLogin, onRescan }) {
+export function Settings({ profile, email, platforms, onLogout, onLogin, onRescan, update, onUpdate, updating, onCheckUpdate }) {
   const [s, setS] = useState(null);
   const [key, setKey] = useState('');
   const [saved, setSaved] = useState(false);
@@ -60,8 +60,14 @@ export function Settings({ profile, email, platforms, onLogout, onLogin, onResca
           </div>
         </>)}
         {panel(4, <>
-          <h2>À propos</h2>
-          <p style={{ margin: 0 }}>Pulse {s ? s.version : ''} · un seul launcher pour tous tes jeux.</p>
+          <h2>Mises à jour</h2>
+          <p>Pulse {s ? s.version : ''}{update && update.current ? ` (${update.current})` : ''} · vérifie tout seul au démarrage et toutes les 30 minutes, puis s'installe et redémarre en un clic.</p>
+          <div className="row">
+            {update && update.available
+              ? <button className="btn-play" style={{ height: 44, padding: '0 22px', fontSize: 14 }} onClick={onUpdate} disabled={updating}><Icon name="download" size={16} />{updating ? 'Mise à jour…' : `Installer la mise à jour (${update.latest})`}</button>
+              : <span className="ok">{update ? 'Pulse est à jour' : 'Vérification…'}</span>}
+            <button className="btn-ghost" onClick={onCheckUpdate}><Icon name="refresh" size={16} />Vérifier</button>
+          </div>
         </>)}
       </div>
     </div>

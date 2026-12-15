@@ -38,6 +38,16 @@ export default function App() {
   const [demoShot, setDemoShot] = useState(null);
   const [progress, setProgress] = useState({});
   const [installFor, setInstallFor] = useState(null);
+  const [update, setUpdate] = useState(null);
+  const [updating, setUpdating] = useState(false);
+  // Mises à jour : vérifiées au démarrage puis toutes les 30 min.
+  useEffect(() => {
+    if (!api.checkUpdate) return;
+    const check = () => api.checkUpdate().then(setUpdate).catch(() => {});
+    check();
+    const t = setInterval(check, 30 * 60000);
+    return () => clearInterval(t);
+  }, []);
   const [scrollReq, setScrollReq] = useState(null);
   const [section, setSection] = useState('home');
   const dim = useMotionValue(0);
@@ -133,6 +143,12 @@ export default function App() {
   }, [page, palette]);
 
   const flash = (t) => { setToast(t); setTimeout(() => setToast((x) => (x === t ? null : x)), 3200); };
+  const doUpdate = async () => {
+    if (!update || !update.url) return;
+    setUpdating(true);
+    flash('Téléchargement de la mise à jour… Pulse va redémarrer tout seul.');
+    try { await api.installUpdate(update.url); } catch (e) { setUpdating(false); flash(String(e.message || e)); }
+  };
   const play = async (g) => {
     setFocusKey(g.key);
     try { await api.launch(g.key); flash(`${g.title} se lance…`); }
@@ -192,7 +208,7 @@ export default function App() {
     <div className="app">
       <Backdrop game={shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game'} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game'} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence initial={false}>
@@ -204,7 +220,7 @@ export default function App() {
               libraryProps={{ games, platforms: lib.platforms, onOpen: openGame, onPlay: play, setFocusPreview: (g) => setPreviewKey(g.key), filter, setFilter, progress }} />
           )}
           {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
-          {page === 'settings' && <Settings profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
+          {page === 'settings' && <Settings update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
         </motion.main>
       </AnimatePresence>
 
