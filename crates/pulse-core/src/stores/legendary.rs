@@ -153,6 +153,15 @@ impl Legendary {
     }
 }
 
+/// Code de connexion Epic dans le texte de la page JSON d'Epic (ou le code seul).
+pub fn extract_code(text: &str) -> Option<String> {
+    let re = regex::Regex::new(r"(?i)authorizationCode\W{1,6}([0-9a-f]{32})").ok()?;
+    if let Some(c) = re.captures(text) { return Some(c[1].to_string()); }
+    let t = text.trim().trim_matches('"');
+    if t.len() == 32 && t.chars().all(|c| c.is_ascii_hexdigit()) { return Some(t.to_lowercase()); }
+    None
+}
+
 fn mib(s: &str) -> Option<u64> { s.trim().split_whitespace().next()?.parse::<f64>().ok().map(|v| (v * 1024.0 * 1024.0) as u64) }
 
 /// Lit une ligne de Legendary ; renvoie true si l'avancement a changé.
@@ -209,6 +218,13 @@ pub fn parse_games(owned: &[Value], installed: &[Value]) -> Vec<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn code_epic() {
+        let j = "{\n  \"warning\": \"x\",\n  \"redirectUrl\": \"https://localhost/launcher/authorized?code=0123456789abcdef0123456789abcdef\",\n  \"authorizationCode\": \"0123456789abcdef0123456789abcdef\",\n  \"exchangeCode\": null\n}";
+        assert_eq!(extract_code(j).as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        assert_eq!(extract_code("0123456789abcdef0123456789abcdef").as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        assert_eq!(extract_code("bonjour"), None);
+    }
     #[test]
     fn lignes_de_progression() {
         let mut p = Progress::default();

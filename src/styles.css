@@ -499,3 +499,8 @@ small.online { color: #57cbde !important; }
 .ctx-menu .g-label { margin: 6px 10px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .ctx-menu .menu-item { display: flex; align-items: center; gap: 10px; }
 .ctx-menu .menu-item small { margin-left: auto; }
+
+.epic-paste { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.epic-paste small { color: var(--faint); }
+.epic-paste .row { display: flex; gap: 8px; }
+.epic-paste .input { flex: 1; min-width: 0; }

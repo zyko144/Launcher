@@ -1,4 +1,5 @@
 import { PlatformIcon } from './PlatformIcon.jsx';
+import { EpicPaste } from './EpicPaste.jsx';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from './Icons.jsx';
@@ -79,6 +80,7 @@ function EpicStep({ onDone }) {
             <div className="setup-choices">
               <button className="btn-play" disabled={busy} onClick={login}>{busy ? 'En attente d’Epic…' : 'Se connecter à Epic'}</button>
             </div>
+            <EpicPaste onDone={(s) => { setSt(s); setErr(null); }} onError={setErr} />
             {err && <div className="fail" style={{ marginTop: 12 }}><Icon name="info" size={16} />{err}</div>}
             <button className="link" onClick={onDone}>Plus tard</button>
           </>

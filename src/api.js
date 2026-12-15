@@ -45,6 +45,7 @@ const web = {
   steamKeyWizard: async () => web.steamStatus(),
   epicStatus: async () => ({ account: 'Ath', folder: null, ready: true }),
   epicLogin: async () => ({ account: 'Ath', folder: null, ready: true }),
+  epicLoginCode: async () => ({ account: 'Ath', folder: null, ready: true }),
   epicLogout: async () => ({ account: null, folder: null, ready: true }),
   installLocations: async (key) => (key && key.startsWith('epic:') ? [{ path: 'D:\\Pulse Games', free: 734 * 1024 ** 3, total: 931 * 1024 ** 3 }, { path: 'C:\\Pulse Games', free: 182 * 1024 ** 3, total: 476 * 1024 ** 3 }] : web.steamLibraries()),
   storeFeatured: async () => [
@@ -92,6 +93,7 @@ function tauriApi() {
     pauseDownloads: (on, key) => call('download_pause', { on: !!on, key: key || null }),
     epicStatus: () => call('epic_status'),
     epicLogin: () => call('epic_login'),
+    epicLoginCode: (text) => call('epic_login_code', { text }),
     epicLogout: () => call('epic_logout'),
     prefer: (key) => call('game_prefer', { key }),
     platformsStatus: () => call('platforms_status'),

@@ -481,15 +481,25 @@ async fn steam_api_key(p: S<'_>, key: String) -> Result<Value, String> {
 async fn steam_key_wizard(p: S<'_>) -> Result<Value, String> {
     let url = url::Url::parse("https://steamcommunity.com/dev/apikey").map_err(err)?;
     if let Some(w) = p.app.get_webview_window("steam-key") { let _ = w.destroy(); }
-    let w = WebviewWindowBuilder::new(&p.app, "steam-key", WebviewUrl::External(url)).title("Clé Steam — connecte-toi puis clique sur « Register »").inner_size(900.0, 780.0).center().build().map_err(err)?;
-    const JS: &str = r#"(function(){try{var d=document.getElementById('domain');if(d&&!d.value){d.value='localhost';}var a=document.getElementById('agreeToTerms');if(a&&!a.checked){a.checked=true;}var m=(document.body&&document.body.innerText||'').match(/Key:\s*([0-9A-F]{32})/);if(m){document.title='PULSEKEY:'+m[1];}}catch(e){}})();"#;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let w = WebviewWindowBuilder::new(&p.app, "steam-key", WebviewUrl::External(url)).title("Clé Steam — connecte-toi puis clique sur « Register »").inner_size(900.0, 780.0).center()
+        .on_navigation(move |u| {
+            if u.host_str() == Some("pulse.invalid") {
+                if let Some((_, c)) = u.query_pairs().find(|(k, _)| k == "c") { let _ = tx.send(c.into_owned()); }
+                return false;
+            }
+            true
+        })
+        .build().map_err(err)?;
+    const JS: &str = r#"(function(){try{if(window.__pulseSent)return;var d=document.getElementById('domain');if(d&&!d.value){d.value='localhost';}var a=document.getElementById('agreeToTerms');if(a&&!a.checked){a.checked=true;}var m=((document.documentElement&&document.documentElement.textContent)||'').match(/Key:\s*([0-9A-F]{32})/);if(m){window.__pulseSent=1;location.href='https://pulse.invalid/key?c='+m[1];}}catch(e){}})();"#;
     let mut key = None;
     for _ in 0..600 {
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        if let Ok(k) = rx.try_recv() { key = Some(k); break; }
+        tokio::time::sleep(Duration::from_millis(800)).await;
         let Some(w) = p.app.get_webview_window("steam-key") else { break };
         let _ = w.eval(JS);
-        if let Ok(t) = w.title() { if let Some(k) = t.strip_prefix("PULSEKEY:") { key = Some(k.trim().to_string()); break; } }
     }
+    if key.is_none() { if let Ok(k) = rx.try_recv() { key = Some(k); } }
     let _ = w.destroy();
     if let Some(k) = key {
         let accounts = { let mut s = p.store.lock().unwrap(); s.data.settings.add_key(&k); s.save(); s.data.steam_accounts.clone() };
@@ -569,24 +579,47 @@ async fn epic_login(p: S<'_>) -> Result<Value, String> {
     if epic_auto(&p).await { p.library.scan().await; p.update.notify_one(); return Ok(epic_status_of(&p)); }
     let url = url::Url::parse(pulse_core::stores::legendary::LOGIN_URL).map_err(err)?;
     if let Some(w) = p.app.get_webview_window("epic-login") { let _ = w.destroy(); }
-    let w = WebviewWindowBuilder::new(&p.app, "epic-login", WebviewUrl::External(url)).title("Connexion à Epic Games").inner_size(900.0, 780.0).center().build().map_err(err)?;
-    const JS: &str = r#"(function(){try{var t=(document.body&&document.body.innerText)||'';var m=t.match(/"authorizationCode"\s*:\s*"([0-9a-f]{20,})"/);if(m){document.title='PULSECODE:'+m[1];}}catch(e){}})();"#;
+    // Dès qu'Epic affiche le code, la page est redirigée vers une adresse que Pulse intercepte.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let w = WebviewWindowBuilder::new(&p.app, "epic-login", WebviewUrl::External(url)).title("Connexion à Epic Games").inner_size(900.0, 780.0).center()
+        .on_navigation(move |u| {
+            if u.host_str() == Some("pulse.invalid") {
+                if let Some((_, c)) = u.query_pairs().find(|(k, _)| k == "c") { let _ = tx.send(c.into_owned()); }
+                return false;
+            }
+            true
+        })
+        .build().map_err(err)?;
+    const JS: &str = r#"(function(){try{if(window.__pulseSent)return;var d=document.documentElement;var t=((d&&d.textContent)||'')+' '+((document.body&&document.body.innerText)||'');var m=t.match(/authorizationCode\W{1,6}([0-9a-f]{32})/i);if(m){window.__pulseSent=1;location.href='https://pulse.invalid/epic?c='+m[1];}}catch(e){}})();"#;
     let mut code = None;
-    for _ in 0..600 {
-        tokio::time::sleep(Duration::from_millis(800)).await;
+    for _ in 0..900 {
+        if let Ok(c) = rx.try_recv() { code = Some(c); break; }
+        tokio::time::sleep(Duration::from_millis(600)).await;
         let Some(w) = p.app.get_webview_window("epic-login") else { break };
         let _ = w.eval(JS);
-        if let Ok(t) = w.title() { if let Some(c) = t.strip_prefix("PULSECODE:") { code = Some(c.trim().to_string()); break; } }
     }
+    if code.is_none() { if let Ok(c) = rx.try_recv() { code = Some(c); } }
     let _ = w.destroy();
     let Some(code) = code else { return Ok(epic_status(p)) };
-    let name = p.legendary.login(&code).await.map_err(|_| "La connexion à Epic a échoué, réessaie.".to_string())?;
+    epic_finish(&p, &code).await
+}
+
+/// Code collé à la main (page JSON d'Epic) : le texte entier ou juste le code.
+#[tauri::command]
+async fn epic_login_code(p: S<'_>, text: String) -> Result<Value, String> {
+    let code = pulse_core::stores::legendary::extract_code(&text).ok_or_else(|| "Code Epic introuvable : colle tout le texte affiché par Epic.".to_string())?;
+    if let Err(e) = p.legendary.ensure(&p.client).await { log_to(&p.data_dir, &format!("legendary {e}")); return Err("Erreur de connexion : impossible de télécharger l'outil Epic, réessaie.".into()); }
+    epic_finish(&p, &code).await
+}
+
+async fn epic_finish(p: &Pulse, code: &str) -> Result<Value, String> {
+    let name = p.legendary.login(code).await.map_err(|_| "Code Epic refusé (il ne sert qu'une fois et expire vite) : reconnecte-toi.".to_string())?;
     { let mut s = p.store.lock().unwrap(); s.data.epic_account = Some(name); s.save(); }
     // Jeux déjà installés avec le launcher Epic : repris par Pulse sans rien retélécharger.
-    import_epic_installs(&p).await;
+    import_epic_installs(p).await;
     p.library.scan().await;
     p.update.notify_one();
-    Ok(epic_status(p))
+    Ok(epic_status_of(p))
 }
 
 #[tauri::command]
@@ -947,7 +980,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_logout, install_locations, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

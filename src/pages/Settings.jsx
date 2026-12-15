@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { EpicPaste } from '../ui/EpicPaste.jsx';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { Avatar } from '../ui/Chrome.jsx';
@@ -129,6 +130,7 @@ function Stores({ onRescan }) {
             : <button className="btn-play small-play" disabled={!!busy} onClick={() => run('epic', async () => { setEpicSt(await api.epicLogin()); })}>{busy === 'epic' ? 'En attente d’Epic…' : 'Se connecter à Epic'}</button>}
           <button className="btn-ghost" disabled={!!busy} onClick={() => run('epicscan', async () => { await onRescan(); })}><Icon name="refresh" size={15} className={busy === 'epicscan' ? 'spin' : ''} />Actualiser</button>
         </div>
+        {!(epicSt && epicSt.account) && <EpicPaste onDone={(s) => { setEpicSt(s); onRescan(); }} onError={setErr} />}
       </Panel>
 
       <Panel i={2}>
