@@ -41,11 +41,11 @@ export function DownloadBar({ progress }) {
   return (
     <div className={`dl ${progress.paused ? 'paused' : ''}`}>
       <div className="dl-top">
-        <b>{progress.paused ? 'En pause' : pct > 0 ? 'Téléchargement' : 'Préparation…'}</b>
-        <span>{progress.total ? `${mo(progress.bytes || 0)} / ${mo(progress.total)}` : ''}{!progress.paused && progress.speed > 0 ? ` · ${(progress.speed / 1024 ** 2).toFixed(1).replace('.', ',')} Mo/s` : ''}{!progress.paused && eta ? ` · ${eta} restantes` : ''}</span>
-        <b className="dl-pct">{Math.round(pct)} %</b>
+        <b>{progress.paused ? 'En pause' : pct > 0 || progress.bytes > 0 ? 'Téléchargement' : 'Préparation…'}</b>
+        <span>{progress.total ? `${mo(progress.bytes || 0)} / ${mo(progress.total)}` : progress.bytes > 0 ? `${mo(progress.bytes)} téléchargés` : ''}{!progress.paused && progress.speed > 0 ? ` · ${(progress.speed / 1024 ** 2).toFixed(1).replace('.', ',')} Mo/s` : ''}{!progress.paused && eta ? ` · ${eta} restantes` : ''}</span>
+        <b className="dl-pct">{progress.total ? `${Math.round(pct)} %` : ''}</b>
       </div>
-      <div className="dl-bar"><motion.i animate={{ width: `${pct}%` }} transition={{ duration: 0.8, ease }} /></div>
+      <div className={`dl-bar ${!progress.total && progress.bytes > 0 ? 'indet' : ''}`}><motion.i animate={{ width: `${!progress.total && progress.bytes > 0 ? 30 : pct}%` }} transition={{ duration: 0.8, ease }} /></div>
     </div>
   );
 }

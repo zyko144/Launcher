@@ -162,7 +162,9 @@ fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) {
             p.update.notify_one();
             return;
         }
-        let r = p.legendary.install(&g.store_id, &folder, &log, move |pr| {
+        // Estimation de la taille : même jeu déjà installé ailleurs (Steam…), si Epic ne la donne pas.
+        let estimate = g.title.as_deref().map(pulse_core::text::norm_title).and_then(|n| p.library.games.lock().unwrap().iter().filter(|x| x.key != g.key && x.title.as_deref().map(pulse_core::text::norm_title).as_deref() == Some(n.as_str())).filter_map(|x| x.size_bytes).max()).unwrap_or(0);
+        let r = p.legendary.install(&g.store_id, &folder, &log, estimate, move |pr| {
             if last.elapsed() < Duration::from_millis(700) { return; }
             last = std::time::Instant::now();
             let _ = app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": pr.pct, "bytes": pr.bytes, "total": pr.total, "speed": pr.speed, "paused": false } }));

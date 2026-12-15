@@ -70,8 +70,18 @@ impl Legendary {
     }
 
     /// Tailles d'un jeu (à télécharger, sur le disque) d'après son manifeste Epic.
-    pub async fn sizes(&self, app: &str) -> (u64, u64) {
-        let Some(v) = self.json(&["info", app, "--json"]).await else { return (0, 0) };
+    pub async fn sizes(&self, app: &str, log: &Path) -> (u64, u64) {
+        let out = { let _g = self.lock.lock().await; self.command(&["info", app, "--json"]).output().await.ok() };
+        let Some(out) = out else { return (0, 0) };
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let v: Option<Value> = text.find('{').and_then(|i| serde_json::from_str(&text[i..]).ok());
+        let Some(v) = v else {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+                let _ = writeln!(f, "info illisible : {} | {}", text.chars().take(300).collect::<String>(), String::from_utf8_lossy(&out.stderr).chars().take(600).collect::<String>());
+            }
+            return (0, 0);
+        };
         let g = |k: &str| v.pointer(&format!("/manifest/{k}")).and_then(|x| x.as_u64()).unwrap_or(0);
         (g("download_size"), g("disk_size"))
     }
@@ -122,7 +132,7 @@ impl Legendary {
 
     /// Installe (ou reprend) un jeu ; on_progress reçoit l'avancement. Renvoie l'erreur courte si ça échoue.
     /// pid : rempli avec le numéro du programme, pour pouvoir l'arrêter (pause ou annulation).
-    pub async fn install(&self, app: &str, folder: &Path, log: &Path, mut on_progress: impl FnMut(Progress) + Send, pid: &std::sync::Mutex<Option<u32>>) -> Result<(), String> {
+    pub async fn install(&self, app: &str, folder: &Path, log: &Path, estimate: u64, mut on_progress: impl FnMut(Progress) + Send, pid: &std::sync::Mutex<Option<u32>>) -> Result<(), String> {
         use std::io::Write;
         if let Some(d) = log.parent() { let _ = std::fs::create_dir_all(d); }
         let mut logf = std::fs::OpenOptions::new().create(true).append(true).open(log).ok();
@@ -130,7 +140,8 @@ impl Legendary {
         if let Some(parent) = folder.parent() { let _ = std::fs::create_dir_all(parent); }
         let folder_s = folder.to_string_lossy().into_owned();
         // Taille du jeu : la progression est mesurée sur le dossier, Legendary n'écrivant pas toujours ses lignes de progression.
-        let (dl_total, disk_total) = self.sizes(app).await;
+        let (dl_total, mut disk_total) = self.sizes(app, log).await;
+        if disk_total == 0 { disk_total = estimate; }
         if let Some(f) = logf.as_mut() { let _ = writeln!(f, "taille : {dl_total} à télécharger, {disk_total} sur le disque"); }
         let _g = self.lock.lock().await;
         let mut child = self.command(&["-y", "-v", "install", app, "--game-folder", &folder_s, "--skip-sdl"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
@@ -154,7 +165,7 @@ impl Legendary {
             let line = tokio::select! {
                 l = rx.recv() => match l { Some(l) => l, None => break },
                 _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {
-                    if !from_lines && disk_total > 0 {
+                    if !from_lines {
                         let f = folder.to_path_buf();
                         let size = tokio::task::spawn_blocking(move || dir_size(&f)).await.unwrap_or(0);
                         let dt = last_size.1.elapsed().as_secs_f64().max(0.1);
@@ -163,7 +174,7 @@ impl Legendary {
                         last_size = (size, std::time::Instant::now());
                         p.bytes = size;
                         p.total = disk_total;
-                        p.pct = (size as f64 / disk_total as f64 * 100.0).min(99.5);
+                        p.pct = if disk_total > 0 { (size as f64 / disk_total as f64 * 100.0).min(99.5) } else { 0.0 };
                         if size > start_size { on_progress(p.clone()); }
                     }
                     continue;

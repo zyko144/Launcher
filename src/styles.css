@@ -504,3 +504,6 @@ small.online { color: #57cbde !important; }
 .epic-paste small { color: var(--faint); }
 .epic-paste .row { display: flex; gap: 8px; }
 .epic-paste .input { flex: 1; min-width: 0; }
+
+.dl-bar.indet i { animation: dl-indet 1.4s ease-in-out infinite; }
+@keyframes dl-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }

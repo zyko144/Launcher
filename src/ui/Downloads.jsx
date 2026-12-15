@@ -21,7 +21,7 @@ export function Downloads({ items, onPause, onCancel, onOpen }) {
     <div className="dl-wrap" ref={ref}>
       <button className="dl-pill glass" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Téléchargements">
         <span className="dl-ring" style={{ '--p': `${avg * 3.6}deg` }}><Icon name={paused ? 'pause' : 'download'} size={13} /></span>
-        {items.length > 1 ? `${items.length} téléchargements` : `${Math.round(avg)} %`}
+        {items.length > 1 ? `${items.length} téléchargements` : items[0].progress.total || !items[0].progress.bytes ? `${Math.round(avg)} %` : `${(items[0].progress.bytes / 1024 ** 3).toFixed(1).replace('.', ',')} Go`}
       </button>
       <AnimatePresence>
         {open && (
