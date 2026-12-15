@@ -309,9 +309,12 @@ const RELEASE_API: &str = "https://api.github.com/repos/zyko144/launcher/release
 async fn update_check(p: S<'_>) -> Result<Value, String> {
     let current = BUILD_SHA.unwrap_or("").to_string();
     let r: Value = p.client.get(RELEASE_API).header("Accept", "application/vnd.github+json").send().await.map_err(err)?.json().await.map_err(err)?;
-    let target = r.get("target_commitish").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    // Le nom de la Release contient le commit : « Pulse 0.5.0 (abc1234) ».
+    let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let target = name.rsplit_once('(').and_then(|(_, s)| s.strip_suffix(')')).unwrap_or("").trim().to_string();
+    let current: String = current.chars().take(7).collect();
     let setup = r.get("assets").and_then(|a| a.as_array()).and_then(|a| a.iter().find(|x| x.get("name").and_then(|n| n.as_str()).map(|n| n.starts_with("Pulse-Setup")).unwrap_or(false))).and_then(|x| x.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
-    let available = !current.is_empty() && !target.is_empty() && target != current && setup.is_some();
+    let available = current.len() == 7 && target.len() >= 7 && !target.starts_with(&current) && setup.is_some();
     Ok(json!({
         "available": available,
         "current": current.chars().take(7).collect::<String>(),
