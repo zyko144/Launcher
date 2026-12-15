@@ -39,13 +39,9 @@ export function Settings({ profile, email, platforms, onLogout, onLogin, onResca
         </>)}
         {panel(1, <SteamPanel />)}
         {panel(2, <>
-          <h2>Plateformes détectées</h2>
-          <p>Pulse lit les jeux installés par chaque launcher, sans rien modifier. Steam et Epic sont démarrés en arrière-plan, sans fenêtre, quand un de leurs jeux est lancé. Les jeux GOG démarrent directement.</p>
-          <div className="plat-list">
-            {Object.keys(PLATFORMS).map((p) => (
-              <div key={p} className={`plat ${detected[p] ? '' : 'off'}`}><b>{platformName(p)}</b><small>{detected[p] ? `${detected[p]} jeu${detected[p] > 1 ? 'x' : ''}` : 'Non trouvé'}</small></div>
-            ))}
-          </div>
+          <h2>Plateformes</h2>
+          <p>Active les boutiques dont tu veux voir les jeux. Pour en ajouter une, ouvre son launcher, connecte-toi, puis « Rechercher à nouveau ».</p>
+          <PlatformList />
           <div className="row" style={{ marginTop: 14 }}>
             <button className="btn-ghost" onClick={rescan} disabled={scanning}><Icon name="refresh" size={16} className={scanning ? 'spin' : ''} />{scanning ? 'Recherche…' : 'Rechercher à nouveau'}</button>
           </div>
@@ -119,5 +115,25 @@ function SteamPanel() {
         </div>
       </details>
     </>
+  );
+}
+
+function PlatformList() {
+  const [list, setList] = useState(null);
+  useEffect(() => { api.platformsStatus().then(setList); }, []);
+  if (!list) return null;
+  return (
+    <div className="plat-list">
+      {list.map((p) => (
+        <div key={p.platform} className={`plat ${p.enabled ? '' : 'off'}`}>
+          <div className="plat-top">
+            <b>{platformName(p.platform)}</b>
+            <button className={`switch ${p.enabled ? 'on' : ''}`} role="switch" aria-checked={p.enabled} aria-label={`Afficher ${platformName(p.platform)}`} onClick={async () => setList(await api.platformsSet(p.platform, !p.enabled))}><i /></button>
+          </div>
+          <small>{p.count ? `${p.count} jeu${p.count > 1 ? 'x' : ''}` : 'Aucun jeu trouvé'}</small>
+          <button className="link plat-open" onClick={() => api.openLauncher(p.platform)}>Ouvrir le launcher ↗</button>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { motion, useScroll, useTransform, animate } from 'framer-motion';
+import { motion, useScroll, useTransform, useMotionValueEvent } from 'framer-motion';
+import { HeroTitle } from './Home.jsx';
 import { Icon } from '../ui/Icons.jsx';
 import { PlayButton } from '../ui/Chrome.jsx';
+import { Variants } from '../ui/Variants.jsx';
 import { platformName, playtime, relative, size } from '../format.js';
 import { api } from '../api.js';
 
@@ -31,6 +33,32 @@ function storeLinks(game, d) {
   return links;
 }
 
+export function DownloadBar({ progress }) {
+  const pct = Math.max(0, Math.min(100, progress.pct || 0));
+  const mo = (b) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2).replace('.', ',')} Go` : `${Math.round(b / 1024 ** 2)} Mo`);
+  const left = progress.speed > 0 && progress.total > progress.bytes ? Math.round((progress.total - progress.bytes) / progress.speed) : null;
+  const eta = left == null ? null : left > 3600 ? `${Math.floor(left / 3600)} h ${Math.round((left % 3600) / 60)} min` : left > 60 ? `${Math.round(left / 60)} min` : `${left} s`;
+  return (
+    <div className={`dl ${progress.paused ? 'paused' : ''}`}>
+      <div className="dl-top">
+        <b>{progress.paused ? 'En pause' : pct > 0 ? 'Téléchargement' : 'Préparation…'}</b>
+        <span>{progress.total ? `${mo(progress.bytes || 0)} / ${mo(progress.total)}` : ''}{!progress.paused && progress.speed > 0 ? ` · ${(progress.speed / 1024 ** 2).toFixed(1).replace('.', ',')} Mo/s` : ''}{!progress.paused && eta ? ` · ${eta} restantes` : ''}</span>
+        <b className="dl-pct">{Math.round(pct)} %</b>
+      </div>
+      <div className="dl-bar"><motion.i animate={{ width: `${pct}%` }} transition={{ duration: 0.8, ease }} /></div>
+    </div>
+  );
+}
+
+export function DownloadControls({ progress, onPause, onCancel }) {
+  return (
+    <>
+      <button className="btn-round glass" onClick={() => onPause(!progress.paused)} aria-label={progress.paused ? 'Reprendre le téléchargement' : 'Mettre en pause'}><Icon name={progress.paused ? 'play' : 'pause'} size={progress.paused ? 15 : 18} /></button>
+      <button className="btn-round glass" onClick={onCancel} aria-label="Arrêter le téléchargement"><Icon name="close" size={17} /></button>
+    </>
+  );
+}
+
 const tone = (pct) => (pct >= 80 ? 'good' : pct >= 60 ? 'mid' : 'bad');
 
 export function Stars({ pct, size = 18 }) {
@@ -51,18 +79,19 @@ export function Stars({ pct, size = 18 }) {
 
 // Fiche d'un jeu : bannière en haut (effet de profondeur au défilement), puis description, infos, notes
 // et choix du fond d'écran du jeu.
-export function Game({ game, state, progress, onPlay, onInstall, onFavorite, back, dim }) {
+export function Game({ game, state, progress, onPlay, onInstall, onFavorite, back, dim, failure, onBuy, onPause, onCancel, onPrefer }) {
   const ref = useRef(null);
   const [info, setInfo] = useState(null);
   const [more, setMore] = useState(false);
   const [busyWp, setBusyWp] = useState(null);
   const { scrollY } = useScroll({ container: ref });
-  const bannerY = useTransform(scrollY, [0, 400], [0, 140]);
-  const bannerScale = useTransform(scrollY, [0, 400], [1.04, 1.14]);
-  const bannerOpacity = useTransform(scrollY, [0, 360], [1, 0.25]);
-  const bannerBlur = useTransform(scrollY, (v) => `blur(${Math.min(10, v / 40).toFixed(1)}px)`);
-
-  useLayoutEffect(() => { if (dim) animate(dim, 0.9, { duration: 0.6 }); }, []);
+  const vh = window.innerHeight;
+  const prog = useTransform(scrollY, [0, vh * 0.65], [0, 1], { clamp: true });
+  const heroOpacity = useTransform(prog, [0, 0.6], [1, 0]);
+  const heroY = useTransform(prog, [0, 1], [0, -120]);
+  const heroBlur = useTransform(prog, (v) => `blur(${(v * 10).toFixed(1)}px)`);
+  useMotionValueEvent(prog, 'change', (v) => { if (dim) dim.set(v * 0.9); });
+  useLayoutEffect(() => { if (dim) dim.set(0); }, []);
   useEffect(() => {
     if (!game) return;
     let alive = true;
@@ -100,29 +129,32 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
     <>
       <div className="gpage" ref={ref}>
         <button className="btn-ghost glass back" onClick={back}><Icon name="back" size={16} />Retour</button>
-        <div className="g-banner">
-          {banner && <motion.img src={banner} alt="" style={{ y: bannerY, scale: bannerScale, opacity: bannerOpacity, filter: bannerBlur }} />}
-          <div className="g-banner-fade" />
-        </div>
-
-        <div className="g-wrap">
-          <motion.div className="g-head" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}>
-            <div className="g-titles">
-              {game.art.logo ? <img className="g-logo" src={game.art.logo} alt={game.title} /> : <h1>{game.title}</h1>}
-              <div className="g-chips">
-                <span className="chip">{platformName(game.platform)}</span>
-                {d && d.genres.slice(0, 3).map((g) => <span key={g} className="chip">{g}</span>)}
-              </div>
+        <motion.section className="g-hero" style={{ opacity: heroOpacity, y: heroY, filter: heroBlur }}>
+          <div className="g-hero-in">
+            <div className="eyebrow">{platformName(game.platform)}{game.installed ? ' · installé' : ''}{game.alsoOn.length ? ` · aussi sur ${game.alsoOn.map(platformName).join(', ')}` : ''}</div>
+            <HeroTitle game={game} />
+            <div className="hero-meta">
+              {game.playtime > 0 && <span className="chip"><b>{playtime(game.playtime)}</b>de jeu</span>}
+              {game.lastPlayed && <span className="chip">Dernière session <b>{relative(game.lastPlayed)}</b></span>}
+              {d && d.reviews && <span className={`chip tone-${tone(d.reviews.pct)}`}><Stars pct={d.reviews.pct} size={13} /><b>{(d.reviews.pct / 20).toFixed(1).replace('.', ',')}</b></span>}
+              {game.owned === false && <span className="chip warn-chip">{game.installed ? 'Sur un autre compte Steam' : 'Pas dans ta bibliothèque Steam'}</span>}
             </div>
-            <div className="g-actions">
-              <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} />
+            <div className="hero-actions">
+              <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} onBuy={() => onBuy(game, d)} />
+              <Variants game={game} onPrefer={onPrefer} />
+              {progress && !progress.done && <DownloadControls progress={progress} onPause={onPause} onCancel={() => onCancel(game)} />}
               <button className={`btn-round glass ${game.favorite ? 'on' : ''}`} onClick={() => onFavorite(game)} aria-label={game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name={game.favorite ? 'starFill' : 'star'} /></button>
               {game.installDir && <button className="btn-round glass" onClick={() => api.openFolder(game.key)} aria-label="Ouvrir le dossier du jeu"><Icon name="folder" /></button>}
             </div>
-          </motion.div>
+            {progress && !progress.done && <DownloadBar progress={progress} />}
+            {failure && <div className="fail"><Icon name="info" size={16} />{failure}</div>}
+          </div>
+          <button className="scroll-hint" onClick={() => ref.current.scrollTo({ top: vh * 0.92, behavior: 'smooth' })}><Icon name="down" size={15} />Description, avis et infos</button>
+        </motion.section>
 
+        <div className="g-wrap">
           {(d || links.length > 0) && (
-            <motion.div className="g-scorebar" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease, delay: 0.1 }}>
+            <motion.div className="g-scorebar" {...reveal(0)}>
               {d && d.reviews && (
                 <div className={`g-score-block tone-${tone(d.reviews.pct)}`}>
                   <Stars pct={d.reviews.pct} size={20} />

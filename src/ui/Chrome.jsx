@@ -14,7 +14,7 @@ export function Avatar({ profile, size = 36 }) {
   );
 }
 
-export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing, solid, update }) {
+export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings, syncing, solid, update, downloads }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -32,6 +32,7 @@ export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings
         <span className="kbd">Ctrl K</span>
       </button>
       <div className="top-right" ref={ref}>
+        {downloads}
         {update && (
           <motion.button className="update-pill" onClick={update.onClick} disabled={update.busy} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }}>
             <Icon name={update.busy ? 'loader' : 'download'} size={15} className={update.busy ? 'spin' : ''} />{update.busy ? 'Mise à jour…' : 'Mise à jour'}
@@ -92,7 +93,7 @@ export function Rail({ page, go }) {
   );
 }
 
-export function PlayButton({ game, state, progress, onPlay, onInstall }) {
+export function PlayButton({ game, state, progress, onPlay, onInstall, onBuy }) {
   if (progress && !progress.done) {
     const pct = Math.round(progress.pct || 0);
     return (
@@ -105,6 +106,7 @@ export function PlayButton({ game, state, progress, onPlay, onInstall }) {
   if (state === 'launching') return <button className="btn-play" disabled><Icon name="loader" size={16} className="spin" />Lancement…</button>;
   if (state === 'running') return <button className="btn-play" disabled><Icon name="check" size={16} />En jeu</button>;
   if (!game.installed && game.installing) return <button className="btn-play" disabled><Icon name="loader" size={16} className="spin" />Installation…</button>;
+  if (!game.installed && game.owned === false) return <button className="btn-play buy" onClick={onBuy}><Icon name="cart" size={17} />Acheter</button>;
   if (!game.installed) return <button className="btn-play" onClick={onInstall} disabled={!game.canInstall}><Icon name="download" size={17} />Installer</button>;
   return <button className="btn-play" onClick={onPlay}><Icon name="play" size={15} />Jouer</button>;
 }

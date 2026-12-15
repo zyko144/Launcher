@@ -7,6 +7,8 @@ import { Backdrop } from './ui/Backdrop.jsx';
 import { TopBar, Rail } from './ui/Chrome.jsx';
 import { Palette } from './ui/Palette.jsx';
 import { InstallDialog } from './ui/InstallDialog.jsx';
+import { Downloads } from './ui/Downloads.jsx';
+import { SteamSetup } from './ui/SteamSetup.jsx';
 import { Feed } from './pages/Feed.jsx';
 import { Game } from './pages/Game.jsx';
 import { Settings } from './pages/Settings.jsx';
@@ -38,6 +40,9 @@ export default function App() {
   const [demoShot, setDemoShot] = useState(null);
   const [progress, setProgress] = useState({});
   const [installFor, setInstallFor] = useState(null);
+  const [failures, setFailures] = useState({});
+  const [steamSetup, setSteamSetup] = useState(false);
+  const askSteam = () => { try { if (localStorage.getItem('pulse-steam-asked')) return; localStorage.setItem('pulse-steam-asked', '1'); } catch {} setSteamSetup(true); };
   const [update, setUpdate] = useState(null);
   const [updating, setUpdating] = useState(false);
   // Mises à jour : vérifiées au démarrage puis toutes les 30 min.
@@ -59,7 +64,7 @@ export default function App() {
   const byKey = useMemo(() => new Map(games.map((g) => [g.key, g])), [games]);
   const focus = byKey.get(focusKey) || null;
   const lastGame = useRef(null);
-  const current = byKey.get(gameKey) || (lastGame.current && lastGame.current.key === gameKey ? lastGame.current : null);
+  const current = byKey.get(gameKey) || games.find((g) => g.variants && g.variants.some((v) => v.key === gameKey)) || (lastGame.current && lastGame.current.key === gameKey ? lastGame.current : null);
   if (current) lastGame.current = current;
 
   // Bibliothèque
@@ -67,7 +72,18 @@ export default function App() {
     api.getLibrary().then((r) => { setLib(r); setLoaded(true); });
     const offs = [
       api.onLibrary((r) => setLib((l) => ({ ...l, ...r }))),
-      api.onGameState((key, st) => setStates((s) => ({ ...s, [key]: st }))),
+      api.onGameState((key, st) => {
+        setStates((s) => ({ ...s, [key]: st }));
+        if (st === 'failed') {
+          const g = gamesRef.current.find((x) => x.key === key);
+          const msg = g && g.owned === false
+            ? `${g.title} ne s'est pas lancé : il appartient à un autre compte Steam. Connecte-toi à ce compte dans Steam pour y jouer.`
+            : `${g ? g.title : 'Le jeu'} ne s'est pas lancé au bout de 2 minutes. Vérifie dans son launcher qu'il est bien installé et à jour.`;
+          setFailures((f) => ({ ...f, [key]: msg }));
+          flashRef.current(msg);
+        }
+        if (st === 'running') setFailures((f) => ({ ...f, [key]: null }));
+      }),
       api.onSession(() => { setTimeout(() => syncRef.current && syncRef.current(), 800); }),
       api.onProgress((key, pr) => setProgress((s) => {
         // Vitesse calculée sur les octets reçus entre deux mises à jour.
@@ -115,12 +131,13 @@ export default function App() {
       if (!cancel) setSyncing(false);
     })();
     setShowLogin(false);
+    if (!isDemo && !lib.demo) askSteam();
     return () => { cancel = true; };
   }, [session && session.user.id]);
 
   // Couleur d'accent du jeu affiché
   const inFeed = page === 'home' || page === 'library';
-  const shown = page === 'game' ? current : inFeed && section === 'library' ? byKey.get(previewKey) || focus || games[0] : focus || games.find((g) => g.lastPlayed) || games[0];
+  const shown = page === 'game' ? current : inFeed && section === 'library' ? byKey.get(previewKey) || focus || games[0] : focus || [...games].sort((a, b) => b.playtime - a.playtime).find((g) => g.playtime > 0) || games.find((g) => g.lastPlayed) || games[0];
 
   // Flou du fond : suit le défilement dans l'accueil, plein dans les réglages, net sur la fiche d'un jeu.
   useEffect(() => {
@@ -142,7 +159,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', h);
   }, [page, palette]);
 
-  const flash = (t) => { setToast(t); setTimeout(() => setToast((x) => (x === t ? null : x)), 3200); };
+  const flash = (t) => { setToast(t); setTimeout(() => setToast((x) => (x === t ? null : x)), t.length > 80 ? 7000 : 3200); };
+  const flashRef = useRef(flash);
+  flashRef.current = flash;
   const doUpdate = async () => {
     if (!update || !update.url) return;
     setUpdating(true);
@@ -151,14 +170,43 @@ export default function App() {
   };
   const play = async (g) => {
     setFocusKey(g.key);
+    setFailures((f) => ({ ...f, [g.key]: null }));
     try { await api.launch(g.key); flash(`${g.title} se lance…`); }
-    catch (e) { setStates((s) => ({ ...s, [g.key]: 'idle' })); flash(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+    catch (e) {
+      const msg = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      setStates((s) => ({ ...s, [g.key]: 'idle' }));
+      setFailures((f) => ({ ...f, [g.key]: msg }));
+      flash(msg);
+    }
   };
   const startInstall = async (g, library) => {
     try { await api.install(g.key, library); flash(g.platform === 'steam' ? `Téléchargement de ${g.title} lancé` : `Installation de ${g.title} demandée à son launcher`); }
     catch (e) { flash(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
   };
   const install = (g) => { if (g.platform === 'steam') setInstallFor(g); else startInstall(g); };
+  const prefer = async (g, key) => {
+    await api.prefer(key);
+    if (gameKey === g.key) setGameKey(key);
+    if (focusKey === g.key) setFocusKey(key);
+    const v = g.variants.find((x) => x.key === key);
+    flash(`${g.title} se lancera maintenant via ${v ? ({ steam: 'Steam', epic: 'Epic Games', gog: 'GOG', ea: 'EA', ubisoft: 'Ubisoft', rockstar: 'Rockstar', battlenet: 'Battle.net', riot: 'Riot' })[v.platform] || v.platform : 'cette boutique'}`);
+  };
+  const buy = (g) => {
+    const id = g.key.split(':')[1];
+    api.openExternal(g.platform === 'steam' ? `https://store.steampowered.com/app/${id}` : `https://store.epicgames.com/fr/browse?q=${encodeURIComponent(g.title)}`);
+  };
+  const pauseDl = async (on) => {
+    const ok = await api.pauseDownloads(on).catch(() => false);
+    if (!ok && on) return flash("Impossible de mettre en pause : Steam n'est pas lancé.");
+    setProgress((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v && !v.done ? { ...v, paused: on } : v])));
+  };
+  const cancelDl = async (g) => {
+    if (!window.confirm(`Arrêter le téléchargement de ${g.title} ? Ce qui a été téléchargé sera supprimé.`)) return;
+    setProgress((s) => ({ ...s, [g.key]: null }));
+    flash(`Téléchargement de ${g.title} arrêté`);
+    try { await api.cancelDownload(g.key); } catch (e) { flash(String(e.message || e)); }
+  };
+  const downloads = Object.entries(progress).filter(([, v]) => v && !v.done).map(([k, v]) => ({ game: byKey.get(k), progress: v })).filter((x) => x.game);
   const favorite = async (g) => { await api.setFavorite(g.key, !g.favorite); if (session) setTimeout(() => syncRef.current(), 400); };
   const openGame = (g) => { lastGame.current = g; setGameKey(g.key); setPage('game'); };
   const go = (p) => {
@@ -167,7 +215,7 @@ export default function App() {
     setPage(p);
   };
   const logout = async () => { await supabase.auth.signOut(); setGuest(false); localStorage.removeItem('pulse-guest'); };
-  const asGuest = () => { setGuest(true); localStorage.setItem('pulse-guest', '1'); };
+  const asGuest = () => { setGuest(true); localStorage.setItem('pulse-guest', '1'); askSteam(); };
   const rescan = async () => { const r = await api.rescan(); setLib((l) => ({ ...l, ...r })); };
 
   const goFeed = (where) => {
@@ -208,7 +256,7 @@ export default function App() {
     <div className="app">
       <Backdrop game={shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game'} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game'} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence initial={false}>
@@ -216,16 +264,19 @@ export default function App() {
           {inFeed && (
             <Feed section={section} onSection={setSection} scrollReq={scrollReq} dim={dim}
               initialScroll={feedScroll.current} saveScroll={(v) => { feedScroll.current = v; }}
-              homeProps={{ games, focus, setFocus: (g) => setFocusKey(g.key), states, progress, onPlay: play, onInstall: install, onFavorite: favorite, openGame }}
+              homeProps={{ games, focus, setFocus: (g) => setFocusKey(g.key), states, progress, failures, onPlay: play, onInstall: install, onBuy: buy, onPrefer: prefer, onFavorite: favorite, openGame }}
               libraryProps={{ games, platforms: lib.platforms, onOpen: openGame, onPlay: play, setFocusPreview: (g) => setPreviewKey(g.key), filter, setFilter, progress }} />
           )}
-          {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
+          {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} failure={failures[gameKey]} onBuy={buy} onPause={pauseDl} onCancel={cancelDl} onPrefer={prefer} onPlay={play} onInstall={install} onFavorite={favorite} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
           {page === 'settings' && <Settings update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
         </motion.main>
       </AnimatePresence>
 
       <AnimatePresence>
         {palette != null && <Palette games={games} initial={palette} onClose={() => setPalette(null)} onOpenGame={openGame} onPlay={play} go={go} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {steamSetup && !loginOpen && <SteamSetup key="steam-setup" onDone={() => setSteamSetup(false)} />}
       </AnimatePresence>
       <AnimatePresence>
         {installFor && <InstallDialog key="install" game={installFor} onClose={() => setInstallFor(null)} onStart={startInstall} />}

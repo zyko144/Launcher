@@ -71,8 +71,16 @@ pub struct GameView {
     pub playtime: u64,
     pub last_played: Option<String>,
     pub favorite: bool,
+    /// Jeu Steam présent sur le compte Steam connecté ? (None = on ne sait pas)
+    pub owned: Option<bool>,
+    /// Copies du même jeu sur d'autres boutiques (pour choisir « via Steam / via Epic »).
+    pub variants: Vec<Variant>,
     pub art: ArtView,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Variant { pub key: String, pub platform: String, pub installed: bool }
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]

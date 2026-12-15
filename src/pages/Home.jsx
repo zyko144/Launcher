@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { GameArt } from '../ui/GameArt.jsx';
 import { PlayButton } from '../ui/Chrome.jsx';
+import { Variants } from '../ui/Variants.jsx';
 import { platformName, playtime, relative } from '../format.js';
 
 const ease = [0.22, 1, 0.36, 1];
@@ -14,11 +15,11 @@ export function HeroTitle({ game }) {
   return <h1 className={`hero-title ${game.title.length > 14 ? 'long' : ''}`}>{game.title}</h1>;
 }
 
-export function Home({ games, focus, setFocus, states, progress = {}, onPlay, onInstall, onFavorite, openGame, active = true }) {
+export function Home({ games, focus, setFocus, states, progress = {}, failures = {}, onPlay, onInstall, onBuy, onPrefer, onFavorite, openGame, active = true }) {
   // Les plus joués, toutes plateformes confondues ; complétés par les derniers lancés.
   const played = [...games].filter((g) => g.playtime > 0).sort((a, b) => b.playtime - a.playtime);
   const recents = [...played, ...games.filter((g) => !played.includes(g) && (g.lastPlayed || g.installed))].slice(0, 6);
-  const game = focus || games.find((g) => g.lastPlayed) || recents[0] || games[0];
+  const game = focus || played[0] || games.find((g) => g.lastPlayed) || recents[0] || games[0];
   const idx = recents.findIndex((g) => g.key === game?.key);
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export function Home({ games, focus, setFocus, states, progress = {}, onPlay, on
   if (!game) {
     return <div className="home-hero"><h1 className="hero-title long">Aucun jeu trouvé</h1><p style={{ color: 'var(--muted)' }}>Installe Steam, Epic, EA, Ubisoft, GOG… Pulse les détecte tout seul.</p></div>;
   }
-  const label = game.lastPlayed ? 'Continuer' : game.installed ? 'Prêt à jouer' : 'Dans ta collection';
+  const label = played[0] && game.key === played[0].key ? 'Ton jeu le plus joué' : game.lastPlayed ? 'Continuer' : game.installed ? 'Prêt à jouer' : 'Dans ta collection';
   return (
     <>
       <AnimatePresence mode="wait">
@@ -45,17 +46,19 @@ export function Home({ games, focus, setFocus, states, progress = {}, onPlay, on
           <div className="eyebrow">{label} · {platformName(game.platform)}</div>
           <HeroTitle game={game} />
           <div className="hero-meta">
-            {(game.playtime > 0 || !game.lastPlayed) && <span className="chip"><b>{playtime(game.playtime)}</b>{game.playtime ? 'de jeu' : ''}</span>}
+            {game.playtime > 0 && <span className="chip"><b>{playtime(game.playtime)}</b>de jeu</span>}
             {game.lastPlayed && <span className="chip">Dernière session <b>{relative(game.lastPlayed)}</b></span>}
             {!game.installed && <span className="chip">Non installé</span>}
           </div>
           <div className="hero-actions">
-            <PlayButton game={game} state={states[game.key]} progress={progress[game.key]} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} />
+            <PlayButton game={game} state={states[game.key]} progress={progress[game.key]} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} onBuy={() => onBuy(game)} />
+            <Variants game={game} onPrefer={onPrefer} />
             <button className={`btn-round glass ${game.favorite ? 'on' : ''}`} onClick={() => onFavorite(game)} aria-label={game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}>
               <Icon name={game.favorite ? 'starFill' : 'star'} />
             </button>
             <button className="btn-round glass" onClick={() => openGame(game)} aria-label="Détails du jeu"><Icon name="info" /></button>
           </div>
+          {failures[game.key] && <div className="fail"><Icon name="info" size={16} />{failures[game.key]}</div>}
         </motion.div>
       </AnimatePresence>
 

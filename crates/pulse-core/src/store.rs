@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String }
+pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, pub disabled_platforms: Vec<String> }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -21,6 +21,8 @@ pub struct StoreData {
     pub last_played: BTreeMap<String, String>,
     pub settings: Settings,
     pub steam: Option<SteamLink>,
+    /// Boutique choisie pour lancer un jeu présent sur plusieurs boutiques : titre réduit → clé du jeu.
+    pub preferred: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

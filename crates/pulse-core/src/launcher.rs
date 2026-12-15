@@ -61,6 +61,74 @@ pub async fn restart_steam_silent(steam: Option<&Path>) {
     let _ = spawn_detached(&exe, &["-silent".into()], None);
 }
 
+/// Met en pause (ou relance) un programme en gelant ses fils d'exécution : sert à mettre en pause
+/// le téléchargement de Steam, qui n'a pas de commande pour ça.
+#[cfg(windows)]
+pub fn set_suspended(image: &str, suspend: bool) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME};
+    let image = image.to_lowercase();
+    let pids: Vec<u32> = processes().processes().iter().filter(|(_, p)| p.name().to_string_lossy().to_lowercase() == image).map(|(pid, _)| pid.as_u32()).collect();
+    if pids.is_empty() { return false; }
+    let mut count = 0;
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snap == INVALID_HANDLE_VALUE { return false; }
+        let mut te: THREADENTRY32 = std::mem::zeroed();
+        te.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        let mut ok = Thread32First(snap, &mut te) != 0;
+        while ok {
+            if pids.contains(&te.th32OwnerProcessID) {
+                let h = OpenThread(THREAD_SUSPEND_RESUME, 0, te.th32ThreadID);
+                if !h.is_null() {
+                    if suspend { SuspendThread(h); } else { ResumeThread(h); }
+                    CloseHandle(h);
+                    count += 1;
+                }
+            }
+            ok = Thread32Next(snap, &mut te) != 0;
+        }
+        CloseHandle(snap);
+    }
+    count > 0
+}
+
+#[cfg(not(windows))]
+pub fn set_suspended(_image: &str, _suspend: bool) -> bool { false }
+
+/// Arrête un téléchargement Steam : Steam est fermé, le jeu en cours de téléchargement retiré
+/// (manifest, dossier downloading et dossier du jeu s'il n'était pas installé), puis Steam relancé en silencieux.
+pub async fn cancel_steam_download(steam: &Path, app_id: &str) -> bool {
+    set_suspended("steam.exe", false);
+    let exe = steam.join("steam.exe");
+    if is_running("steam.exe") && exe.exists() {
+        let _ = spawn_detached(&exe, &["-shutdown".into()], None);
+        for _ in 0..60 { tokio::time::sleep(Duration::from_millis(500)).await; if !is_running("steam.exe") { break; } }
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+    }
+    let mut removed = false;
+    for lib in crate::stores::steam::library_paths(steam) {
+        let apps = lib.join("steamapps");
+        let manifest = apps.join(format!("appmanifest_{app_id}.acf"));
+        let Ok(text) = std::fs::read_to_string(&manifest) else { continue };
+        let root = crate::vdf::parse(&text);
+        let st = root.get("AppState");
+        let flags: u64 = st.and_then(|s| s.str("StateFlags")).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let fully = flags & 4 != 0 && st.and_then(|s| s.str("SizeOnDisk")).map(|s| s != "0").unwrap_or(false) && st.and_then(|s| s.str("buildid")).map(|s| s != "0").unwrap_or(false);
+        let _ = std::fs::remove_dir_all(apps.join("downloading").join(app_id));
+        if !fully {
+            let _ = std::fs::remove_file(&manifest);
+            if let Some(dir) = st.and_then(|s| s.str("installdir")).filter(|d| !d.is_empty() && !d.contains("..")) {
+                let _ = std::fs::remove_dir_all(apps.join("common").join(dir));
+            }
+        }
+        removed = true;
+    }
+    if exe.exists() { let _ = spawn_detached(&exe, &["-silent".into()], None); }
+    removed
+}
+
 /// Bibliothèques Steam avec l'espace libre de leur disque.
 pub fn steam_libraries(steam: &Path) -> Vec<(PathBuf, u64, u64)> {
     let disks = sysinfo::Disks::new_with_refreshed_list();
@@ -152,7 +220,11 @@ impl Runner {
                 let running = tokio::task::spawn_blocking(move || running_in(&d)).await.unwrap_or(false);
                 match (start, running) {
                     (None, true) => { start = Some(Instant::now()); (me.on_state)(&g.key, "running"); }
-                    (None, false) => { tries += 1; if tries > 36 { break; } }
+                    (None, false) => {
+                        tries += 1;
+                        // Rien n'a démarré au bout de 2 minutes : le lancement a échoué.
+                        if tries > 24 { me.sessions.lock().unwrap().remove(&g.key); (me.on_state)(&g.key, "failed"); return; }
+                    }
                     (Some(s), false) => { (me.on_session)(&g.key, ((s.elapsed().as_secs() + 30) / 60).max(1)); break; }
                     (Some(_), true) => {}
                 }

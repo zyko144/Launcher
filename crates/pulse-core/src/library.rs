@@ -1,7 +1,7 @@
 //! Réunit les jeux de toutes les boutiques. Démarrage instantané : la dernière liste est gardée sur le disque
 //! et affichée tout de suite, puis chaque boutique est relue en parallèle et ajoutée dès qu'elle répond.
 use crate::artwork::Artwork;
-use crate::model::{Game, GameView, Launch};
+use crate::model::{Game, GameView, Launch, Variant};
 use crate::store::LocalStore;
 use crate::stores::{epic, gog, steam, uninstall};
 use crate::text::norm_title;
@@ -139,7 +139,8 @@ impl Library {
 
     /// Un même jeu sur deux boutiques : une seule carte (la copie installée d'abord).
     fn merged(&self) -> Vec<(Game, Vec<Game>)> {
-        let games = self.games.lock().unwrap().clone();
+        let disabled = self.store.lock().unwrap().data.settings.disabled_platforms.clone();
+        let games: Vec<Game> = self.games.lock().unwrap().iter().filter(|g| !disabled.contains(&g.platform)).cloned().collect();
         let mut by: HashMap<String, Vec<Game>> = HashMap::new();
         let mut order: Vec<String> = vec![];
         for g in games {
@@ -149,10 +150,16 @@ impl Library {
             if !by.contains_key(&n) { order.push(n.clone()); }
             by.entry(n).or_default().push(g);
         }
-        let rank = |g: &Game| (if g.installed { 0 } else { 10 }) + PLATFORM_ORDER.iter().position(|p| *p == g.platform).unwrap_or(0);
+        // Copie lancée par défaut : celle choisie par le joueur, sinon la copie installée où il a le plus joué.
+        let data = self.store.lock().unwrap().data.clone();
+        let hours = |g: &Game| g.playtime_store_minutes.max(*data.playtime.get(&g.key).unwrap_or(&0));
+        let rank = |g: &Game| ((if g.installed { 0u64 } else { 1 }), u64::MAX - hours(g), PLATFORM_ORDER.iter().position(|p| *p == g.platform).unwrap_or(0));
         order.into_iter().filter_map(|n| {
             let mut list = by.remove(&n)?;
             list.sort_by_key(|g| rank(g));
+            if let Some(pref) = data.preferred.get(&n) {
+                if let Some(i) = list.iter().position(|g| &g.key == pref) { let g = list.remove(i); list.insert(0, g); }
+            }
             let main = list.remove(0);
             Some((main, list))
         }).collect()
@@ -160,9 +167,9 @@ impl Library {
 
     pub fn view(&self) -> LibraryView {
         let s = self.store.lock().unwrap().data.clone();
+        let owned: Option<std::collections::HashSet<String>> = s.steam.as_ref().filter(|x| x.error.is_none() && !x.owned.is_empty()).map(|x| x.owned.iter().map(|o| o.id.clone()).collect());
         let mut detected: BTreeMap<String, usize> = BTreeMap::new();
         let mut out: Vec<GameView> = self.merged().into_iter().map(|(g, twins)| {
-            *detected.entry(g.platform.clone()).or_insert(0) += 1;
             let art = self.artwork.known(&g.key);
             if !art.checked || art.cover.is_none() || art.hero.is_none() { self.artwork.request(&g, false); }
             let mut keys = vec![g.key.clone()];
@@ -176,11 +183,24 @@ impl Library {
                 key: g.key.clone(), title: g.title.clone().unwrap_or_default(), platform: g.platform.clone(), also_on: also,
                 installed: g.installed, installing: g.installing, can_install: g.install.is_some(), can_launch: g.launch.is_some(),
                 size_bytes: g.size_bytes, install_dir: g.install_dir.clone(), playtime, last_played,
-                favorite: keys.iter().any(|k| s.favorites.contains_key(k)), art,
+                favorite: keys.iter().any(|k| s.favorites.contains_key(k)),
+                owned: if g.platform == "steam" { owned.as_ref().map(|o| o.contains(&g.store_id)) } else { None },
+                variants: if twins.is_empty() { vec![] } else { std::iter::once(&g).chain(twins.iter()).map(|x| Variant { key: x.key.clone(), platform: x.platform.clone(), installed: x.installed }).collect() },
+                art,
             }
         }).collect();
+        for g in self.games.lock().unwrap().iter().filter(|g| g.title.is_some() && !g.hidden_non_game) { *detected.entry(g.platform.clone()).or_insert(0) += 1; }
         out.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
         LibraryView { games: out, platforms: Platforms { detected }, demo: self.demo_dir.is_some() }
+    }
+
+    /// Le joueur choisit la boutique qui lance ce jeu.
+    pub fn prefer(&self, key: &str) {
+        let Some(g) = self.find(key) else { return };
+        let Some(t) = g.title.as_deref() else { return };
+        let mut s = self.store.lock().unwrap();
+        s.data.preferred.insert(norm_title(t), key.to_string());
+        s.save();
     }
 
     pub fn missing_art(self: &Arc<Self>) {

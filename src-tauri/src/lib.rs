@@ -28,6 +28,9 @@ struct Pulse {
     client: reqwest::Client,
     demo: bool,
     watching: Mutex<HashSet<String>>,
+    /// Téléchargements Steam en pause (Steam gelé).
+    paused: Mutex<bool>,
+    cancelled: Mutex<HashSet<String>>,
     demo_ready: Mutex<Option<oneshot::Sender<String>>>,
     update: Arc<Notify>,
 }
@@ -72,6 +75,7 @@ fn find(p: &Pulse, key: &str) -> Result<Game, String> { p.library.find(key).ok_o
 async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
     let g = find(&p, &key)?;
     if !p.demo {
+        if std::mem::take(&mut *p.paused.lock().unwrap()) { pulse_core::launcher::set_suspended("steam.exe", false); }
         let sp = p.library.steam_path.lock().unwrap().clone();
         p.runner.launch(&g, sp.as_deref()).await?;
     }
@@ -102,6 +106,65 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
 }
 
 #[tauri::command]
+fn download_pause(p: S<'_>, on: bool) -> bool {
+    let ok = pulse_core::launcher::set_suspended("steam.exe", on);
+    *p.paused.lock().unwrap() = on && ok;
+    ok
+}
+
+#[tauri::command]
+async fn download_cancel(p: S<'_>, key: String) -> Result<bool, String> {
+    let g = find(&p, &key)?;
+    *p.paused.lock().unwrap() = false;
+    let sp = p.library.steam_path.lock().unwrap().clone();
+    let Some(sp) = sp else { return Ok(false) };
+    p.cancelled.lock().unwrap().insert(key.clone());
+    let ok = pulse_core::launcher::cancel_steam_download(&sp, &g.store_id).await;
+    p.library.scan().await;
+    Ok(ok)
+}
+
+#[tauri::command]
+fn game_prefer(p: S<'_>, key: String) -> bool { p.library.prefer(&key); p.update.notify_one(); true }
+
+/// Plateformes : jeux trouvés et affichage activé ou non dans la bibliothèque.
+#[tauri::command]
+fn platforms_status(p: S<'_>) -> Value {
+    let detected = p.library.view().platforms.detected;
+    let disabled = p.store.lock().unwrap().data.settings.disabled_platforms.clone();
+    json!(pulse_core::library::PLATFORM_ORDER.iter().map(|pl| json!({ "platform": pl, "count": detected.get(*pl).copied().unwrap_or(0), "enabled": !disabled.iter().any(|d| d == pl) })).collect::<Vec<_>>())
+}
+
+#[tauri::command]
+fn platforms_set(p: S<'_>, platform: String, enabled: bool) -> Value {
+    {
+        let mut s = p.store.lock().unwrap();
+        s.data.settings.disabled_platforms.retain(|d| d != &platform);
+        if !enabled { s.data.settings.disabled_platforms.push(platform); }
+        s.save();
+    }
+    p.update.notify_one();
+    platforms_status(p)
+}
+
+/// Ouvre le launcher d'une boutique (pour s'y connecter).
+#[tauri::command]
+fn open_launcher(platform: String) -> bool {
+    let uri = match platform.as_str() {
+        "steam" => "steam://open/main",
+        "epic" => "com.epicgames.launcher://store",
+        "ubisoft" => "uplay://",
+        "ea" => "origin2://library/open",
+        "gog" => "goggalaxy://openGalaxyClient",
+        "battlenet" => "battlenet://",
+        "rockstar" => "rockstar://",
+        "riot" => "riotclient://",
+        _ => return false,
+    };
+    open::that_detached(uri).is_ok()
+}
+
+#[tauri::command]
 fn steam_libraries(p: S<'_>) -> Value {
     let sp = p.library.steam_path.lock().unwrap().clone();
     let list = sp.map(|s| pulse_core::launcher::steam_libraries(&s)).unwrap_or_default();
@@ -115,6 +178,11 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
         let start = std::time::Instant::now();
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
+            if p.cancelled.lock().unwrap().remove(&g.key) {
+                let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": null }));
+                break;
+            }
+            let paused = *p.paused.lock().unwrap();
             let sp = p.library.steam_path.lock().unwrap().clone();
             let Some(sp) = sp else { break };
             match steam::install_state(&sp, &g.store_id) {
@@ -125,7 +193,7 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
                 }
                 Some((false, done, total)) => {
                     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).min(100.0) } else { 0.0 };
-                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": done, "total": total } }));
+                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": done, "total": total, "paused": paused } }));
                 }
                 None if start.elapsed() > Duration::from_secs(900) => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": null })); break; }
                 None => {}
@@ -462,7 +530,7 @@ pub fn run() {
                 }),
             );
             let details = Details { dir: data_dir.join("details"), client: client.clone(), artwork: artwork.clone() };
-            let pulse = Arc::new(Pulse { app: handle.clone(), data_dir: data_dir.clone(), store, artwork: artwork.clone(), library: library.clone(), details, runner, client, demo: demo_dir.is_some(), watching: Mutex::new(HashSet::new()), demo_ready: Mutex::new(None), update: update.clone() });
+            let pulse = Arc::new(Pulse { app: handle.clone(), data_dir: data_dir.clone(), store, artwork: artwork.clone(), library: library.clone(), details, runner, client, demo: demo_dir.is_some(), watching: Mutex::new(HashSet::new()), paused: Mutex::new(false), cancelled: Mutex::new(HashSet::new()), demo_ready: Mutex::new(None), update: update.clone() });
 
             // Mise à jour de l'interface : au plus une fois toutes les 0,9 s.
             { let u = update.clone(); *artwork.on_update.lock().unwrap() = Some(Arc::new(move |_k: &str| u.notify_one())); }
@@ -498,7 +566,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            library_get, library_rescan, game_launch, game_install, steam_libraries, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
+            library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
             steam_status, steam_connect, steam_disconnect, steam_api_key, steam_login, win, update_check, update_install
         ])

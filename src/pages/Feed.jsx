@@ -37,34 +37,21 @@ export function Feed({ section, onSection, scrollReq, dim, saveScroll, initialSc
     return () => saveScroll(el.scrollTop);
   }, []);
 
-  // Un seul geste de molette = un seul passage Accueil ↔ Bibliothèque, animé, sans rebond.
+  // Défilement libre à la molette ; les boutons (rail, « Bibliothèque ») font un glissement animé.
   const anim = useRef(null);
-  const lockUntil = useRef(0);
   const glide = (to) => {
     const el = ref.current;
     if (!el) return;
     if (anim.current) anim.current.stop();
-    lockUntil.current = Date.now() + 1100;
     anim.current = animate(el.scrollTop, to, { duration: 0.85, ease: [0.22, 1, 0.36, 1], onUpdate: (v) => { el.scrollTop = v; } });
   };
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const onWheel = (e) => {
-      const top = el.scrollTop;
-      const h = window.innerHeight;
-      const inHero = top < h - 4;
-      const atLibTop = top >= h - 4 && top <= h + 4;
-      // En remontant la bibliothèque, on s'arrête d'abord en haut de la bibliothèque.
-      if (top > h + 4 && top + e.deltaY < h) { e.preventDefault(); el.scrollTop = h; lockUntil.current = Date.now() + 500; return; }
-      if (inHero || (atLibTop && e.deltaY < 0)) {
-        e.preventDefault();
-        if (Date.now() < lockUntil.current || Math.abs(e.deltaY) < 4) return;
-        glide(e.deltaY > 0 ? h : 0);
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    const stop = () => { if (anim.current) { anim.current.stop(); anim.current = null; } };
+    el.addEventListener('wheel', stop, { passive: true });
+    el.addEventListener('touchstart', stop, { passive: true });
+    return () => { el.removeEventListener('wheel', stop); el.removeEventListener('touchstart', stop); };
   }, []);
 
   useEffect(() => {

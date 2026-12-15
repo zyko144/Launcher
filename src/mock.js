@@ -16,6 +16,8 @@ export function mockLibrary() {
     key: `${platform}:${i}`, title, platform, alsoOn: i === 1 ? ['epic'] : [], installed, installing: false,
     canInstall: !installed, canLaunch: installed, sizeBytes: installed ? (5 + (i * 7) % 90) * 1024 ** 3 : null, installDir: null,
     playtime: pt, lastPlayed: new Date(now - i * 86400000 * (i < 6 ? 1 : 3)).toISOString(), favorite: i % 5 === 0,
+    owned: platform === 'steam' ? !(i === 18) : null,
+    variants: i === 1 ? [{ key: `steam:${i}`, platform: 'steam', installed: true }, { key: 'epic:rl', platform: 'epic', installed: true }] : [],
     art: { cover: null, hero: null, logo: null, checked: true },
   }));
   const detected = {};
