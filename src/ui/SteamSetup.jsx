@@ -34,11 +34,11 @@ export function SteamSetup({ onDone }) {
             <div className="setup-choices">
               {st.local.slice(0, 2).map((a) => (
                 <button key={a.steamId} className="btn-play" disabled={busy} onClick={() => run(() => api.steamConnect(a.steamId, a.persona))}>
-                  <Icon name="steam" size={18} />{busy ? 'Connexion…' : `C'est moi : ${a.persona}`}
+                  <PlatformIcon platform="steam" size={18} />{busy ? 'Connexion…' : `C'est moi : ${a.persona}`}
                 </button>
               ))}
               <button className={st.local.length ? 'btn-ghost' : 'btn-play'} disabled={busy} onClick={() => run(api.steamLogin)}>
-                <Icon name="steam" size={17} />{st.local.length ? 'Un autre compte' : 'Se connecter avec Steam'}
+                <PlatformIcon platform="steam" size={17} />{st.local.length ? 'Un autre compte' : 'Se connecter avec Steam'}
               </button>
             </div>
             <button className="link" onClick={next}>Plus tard</button>
