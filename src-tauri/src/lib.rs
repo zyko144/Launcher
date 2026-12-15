@@ -93,9 +93,12 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
             }
             p.runner.track(g.clone());
         } else {
-            if g.platform == "steam" && g.installed { ensure_steam_owner(&p, &g).await?; }
-            let sp = p.library.steam_path.lock().unwrap().clone();
-            p.runner.launch(&g, sp.as_deref()).await?;
+            let r = async {
+                if g.platform == "steam" && g.installed { ensure_steam_owner(&p, &g).await?; }
+                let sp = p.library.steam_path.lock().unwrap().clone();
+                p.runner.launch(&g, sp.as_deref()).await
+            }.await;
+            if let Err(e) = r { log_to(&p.data_dir, &format!("lancement {} : {e}", g.key)); return Err(e); }
         }
     }
     p.store.lock().unwrap().mark_played(&key);
