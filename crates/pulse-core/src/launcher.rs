@@ -69,7 +69,14 @@ pub async fn ensure_steam_silent(steam: Option<&Path>) {
 }
 
 /// Redémarre Steam en arrière-plan (sans fenêtre) pour qu'il prenne en compte un nouveau jeu à télécharger.
+/// Steam ouvert par Pulse (lancement d'un jeu, téléchargement…) : seules ces fenêtres-là sont cachées.
+/// Si c'est toi qui ouvres Steam, Pulse n'y touche pas.
+static STEAM_BY_PULSE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+pub fn mark_steam_by_pulse() { *STEAM_BY_PULSE.lock().unwrap() = Some(std::time::Instant::now()); }
+pub fn steam_by_pulse_recently() -> bool { STEAM_BY_PULSE.lock().unwrap().map(|t| t.elapsed().as_secs() < 90).unwrap_or(false) }
+
 pub async fn restart_steam_silent(steam: Option<&Path>) {
+    mark_steam_by_pulse();
     let Some(exe) = steam.map(|s| s.join("steam.exe")).filter(|e| e.exists()) else { return };
     if is_running("steam.exe") {
         let _ = spawn_detached(&exe, &["-shutdown".into()], None);

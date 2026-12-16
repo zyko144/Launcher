@@ -247,7 +247,7 @@ function PlaySettings() {
           <button className={`switch ${s.autostart ? 'on' : ''}`} role="switch" aria-checked={s.autostart} onClick={() => set({ autostart: !s.autostart })}><i /></button></div>
       </Panel>
       <Panel i={0}>
-        <div className="row-between"><div><h2>Pulse au premier plan</h2><p>Steam et Epic ne se lancent plus au démarrage. Le launcher Epic est fermé s'il s'ouvre ; Steam reste caché en arrière-plan (ses jeux en ont besoin pour se lancer).</p></div>
+        <div className="row-between"><div><h2>Pulse au premier plan</h2><p>Steam et Epic ne se lancent plus au démarrage. Le launcher Epic est fermé s'il s'ouvre. Quand Pulse lance un jeu Steam, Steam reste caché en arrière-plan ; si c'est toi qui ouvres Steam, il reste ouvert.</p></div>
           <button className={`switch ${s.forceFront ? 'on' : ''}`} role="switch" aria-checked={s.forceFront} onClick={() => set({ forceFront: !s.forceFront })}><i /></button></div>
       </Panel>
       <Panel i={0}>

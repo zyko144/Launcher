@@ -103,7 +103,7 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
             p.runner.track(g.clone());
         } else {
             let r = async {
-                if g.platform == "steam" { more::before_steam_launch(&g.key)?; }
+                if g.platform == "steam" { more::before_steam_launch(&g.key)?; pulse_core::launcher::mark_steam_by_pulse(); }
                 if g.platform == "steam" && g.installed { ensure_steam_owner(&p, &g).await?; }
                 let sp = p.library.steam_path.lock().unwrap().clone();
                 p.runner.launch(&g, sp.as_deref()).await

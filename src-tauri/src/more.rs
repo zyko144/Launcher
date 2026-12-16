@@ -30,8 +30,8 @@ pub fn apply_startup(autostart: bool, force_front: bool) {
 #[cfg(not(windows))]
 pub fn apply_startup(_: bool, _: bool) {}
 
-/// Le launcher Epic est fermé (Pulse installe et lance les jeux Epic lui-même) ; Steam reste
-/// en arrière-plan pour faire tourner ses jeux, mais ses fenêtres sont fermées.
+/// Le launcher Epic est fermé (Pulse installe et lance les jeux Epic lui-même) ; quand c'est Pulse qui a
+/// ouvert Steam (pour un jeu), ses fenêtres sont fermées et il reste en arrière-plan.
 #[cfg(windows)]
 pub fn keep_front() {
     use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
@@ -63,6 +63,8 @@ pub fn keep_front() {
         if title == "Steam" || title.starts_with("Liste d'amis") || title.starts_with("Friends List") { PostMessageW(h, WM_CLOSE, 0, 0); }
         1
     }
+    // Steam ouvert par toi (pas par Pulse) : on ne touche à rien.
+    if !pulse_core::launcher::steam_by_pulse_recently() { return; }
     // Steam pas connecté (fenêtre de connexion ouverte) : on ne touche à rien.
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     let user: u32 = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Valve\Steam\ActiveProcess").and_then(|k| k.get_value("ActiveUser")).unwrap_or(0);
