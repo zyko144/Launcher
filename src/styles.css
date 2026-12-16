@@ -162,7 +162,7 @@ img { -webkit-user-drag: none; }
 .fchip:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .fchip.on { background: #fff; color: #05060a; border-color: #fff; }
 .fchip i { font-style: normal; opacity: 0.55; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 18px 16px; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 18px 16px; }
 .card { position: relative; aspect-ratio: 2 / 3; border-radius: 14px; cursor: pointer; content-visibility: auto; contain-intrinsic-size: 138px 207px; transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease); }
 .card .frame { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1); background: #0c0f14; }
 .card:hover { transform: translateY(-6px) scale(1.03); box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55), 0 0 0 2px #fff; z-index: 2; }
@@ -304,10 +304,10 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 13px; mar
 .g-facts2 b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .mc { display: inline-flex; align-self: flex-start; padding: 2px 9px; border-radius: 8px; color: #fff; font-family: var(--display); }
 .mc.good { background: #3fa34d; } .mc.mid { background: #d49a00; } .mc.bad { background: #d9453b; }
-.g-wp { margin-top: 28px; }
+.g-wp { margin-top: 36px; }
 .g-wp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .btn-ghost.small { height: 34px; padding: 0 14px; font-size: 12px; }
-.g-wp-row { display: flex; gap: 14px; overflow-x: auto; padding: 6px 4px 16px; margin: 0 -4px; scroll-snap-type: x proximity; }
+.g-wp-row { display: flex; gap: 14px; overflow-x: auto; padding: 8px 8px 16px; margin: 0 -8px; scroll-snap-type: x proximity; }
 .g-wp-item { position: relative; flex: 0 0 260px; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; padding: 0; border: 1px solid var(--line); background: #0c0f14; cursor: pointer; scroll-snap-align: start; transition: transform 0.35s var(--ease), box-shadow 0.35s; }
 .g-wp-item:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
 .g-wp-item.on { outline: 2px solid #fff; outline-offset: 3px; }
@@ -514,7 +514,7 @@ small.online { color: #57cbde !important; }
 .row-between { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .row-between h2 { margin-top: 0; }
 /* Derniers clips Clipz */
-.g-clips { margin-top: 18px; }
+.g-clips, .g-saves { margin-top: 36px; }
 .g-clips-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 12px; }
 .g-clip { padding: 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; }
 .g-clip-img { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); transition: transform 0.3s var(--ease), box-shadow 0.3s; }
@@ -523,7 +523,7 @@ small.online { color: #57cbde !important; }
 .g-clip b { display: block; margin-top: 8px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .g-clip small { color: var(--faint); font-size: 12px; }
 /* Succès */
-.g-ach { margin-top: 18px; }
+.g-ach { margin-top: 36px; }
 .g-ach-head { display: flex; align-items: center; gap: 14px; }
 .g-ach-head > b { font: 700 18px var(--display); }
 .g-ach-bar { flex: 1; height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }

@@ -124,24 +124,99 @@ pub fn owner_account(p: &Pulse, app_id: &str) -> Option<String> {
     accs.iter().find(|a| owners.contains(&a.steam_id)).or(accs.first()).map(|a| a.account_name.clone())
 }
 
-/// Première connexion d'un compte au téléchargeur Steam : une console s'ouvre, l'utilisateur y tape
-/// lui-même son mot de passe et son code Steam Guard. Ensuite SteamCMD se souvient de la connexion.
-pub async fn steamcmd_login(p: &Pulse, acc: &str) -> Result<bool, String> {
+/// Connexion d'un compte au téléchargeur Steam, entièrement dans Pulse (pas de console) :
+/// SteamCMD tourne caché, Pulse lui transmet ce que l'utilisateur tape (mot de passe, code Steam Guard)
+/// sans jamais l'enregistrer. Ensuite SteamCMD se souvient de la connexion tout seul.
+struct LoginSession { child: tokio::process::Child, stdin: tokio::process::ChildStdin, out: std::sync::Arc<std::sync::Mutex<String>>, seen: usize, acc: String }
+static LOGIN: tokio::sync::Mutex<Option<LoginSession>> = tokio::sync::Mutex::const_new(None);
+
+async fn login_pump(p: &Pulse, slot: &mut Option<LoginSession>, secs: u64) -> Result<Value, String> {
+    use tokio::io::AsyncWriteExt;
+    let start = std::time::Instant::now();
+    loop {
+        let Some(sess) = slot.as_mut() else { return Err("Connexion interrompue : recommence.".into()) };
+        let (text, len) = { let o = sess.out.lock().unwrap(); (o[sess.seen.min(o.len())..].to_string(), o.len()) };
+        let low = text.to_lowercase();
+        let need = |k: &str| Ok(json!({ "need": k }));
+        if low.contains("logged in ok") || low.contains("waiting for user info...ok") {
+            let _ = sess.stdin.write_all(b"quit\n").await;
+            let _ = tokio::time::timeout(Duration::from_secs(20), sess.child.wait()).await;
+            let acc = sess.acc.clone();
+            *slot = None;
+            let mut s = p.store.lock().unwrap();
+            if !s.data.settings.steamcmd_accounts.contains(&acc) { s.data.settings.steamcmd_accounts.push(acc); }
+            s.save();
+            return Ok(json!({ "ok": true }));
+        }
+        if low.contains("failed (") || low.contains("login failure") || low.contains("mismatch") || low.contains("login denied") {
+            let msg = if low.contains("invalid password") { "Mot de passe incorrect." }
+                else if low.contains("rate limit") { "Trop d'essais : attends quelques minutes et réessaie." }
+                else if low.contains("auth code") || low.contains("mismatch") || low.contains("two-factor") { "Code Steam Guard incorrect." }
+                else { "Steam a refusé la connexion. Réessaie." };
+            let _ = sess.child.kill().await;
+            *slot = None;
+            return Err(msg.into());
+        }
+        let ask = if low.contains("password:") { Some("password") }
+            else if low.contains("two-factor code:") { Some("app") }
+            else if low.contains("steam guard code:") { Some("email") }
+            else if low.contains("confirm the login") { Some("confirm") }
+            else { None };
+        if let Some(k) = ask { sess.seen = len; return need(k); }
+        if start.elapsed() > Duration::from_secs(secs) {
+            let _ = sess.child.kill().await;
+            *slot = None;
+            return Err("Steam ne répond pas : vérifie ta connexion internet et réessaie.".into());
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
+/// Démarre la connexion. Réponse : { ok } si la connexion est déjà mémorisée, sinon { need: "password" | "email" | "app" | "confirm" }.
+pub async fn steamcmd_login(p: &Pulse, acc: &str) -> Result<Value, String> {
     if !accounts(p).iter().any(|a| a.account_name == acc) { return Err("Compte Steam inconnu sur ce PC.".into()); }
     let exe = ensure_steamcmd(p).await?;
+    let mut slot = LOGIN.lock().await;
+    if let Some(mut old) = slot.take() { let _ = old.child.kill().await; }
+    let _run = RUN.lock().await;
     let mut c = tokio::process::Command::new(&exe);
-    c.args(["+login", acc, "+quit"]);
+    c.args(["+login", acc]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
-    c.creation_flags(0x0000_0010); // nouvelle console visible
-    // Le code de sortie de SteamCMD n'est pas fiable (7 après sa mise à jour) : la connexion est vérifiée à part.
-    let _ = c.status().await;
-    let ready = steamcmd_run(p, acc, &[], |_| {}).await.is_ok();
-    if ready {
-        let mut s = p.store.lock().unwrap();
-        if !s.data.settings.steamcmd_accounts.iter().any(|a| a == acc) { s.data.settings.steamcmd_accounts.push(acc.to_string()); }
-        s.save();
+    c.creation_flags(NO_WINDOW);
+    let mut child = c.spawn().map_err(err)?;
+    let stdin = child.stdin.take().ok_or("SteamCMD indisponible.")?;
+    let mut stdout = child.stdout.take().ok_or("SteamCMD indisponible.")?;
+    let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let o2 = out.clone();
+    tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = stdout.read(&mut buf).await { if n == 0 { break; } o2.lock().unwrap().push_str(&String::from_utf8_lossy(&buf[..n])); }
+    });
+    *slot = Some(LoginSession { child, stdin, out, seen: 0, acc: acc.to_string() });
+    // La première fois, SteamCMD se met à jour (environ une minute).
+    login_pump(p, &mut slot, 300).await
+}
+
+/// Suite de la connexion : transmet le mot de passe ou le code tapé (rien si on attend la confirmation sur le téléphone).
+pub async fn steamcmd_login_continue(p: &Pulse, text: Option<String>) -> Result<Value, String> {
+    use tokio::io::AsyncWriteExt;
+    let mut slot = LOGIN.lock().await;
+    {
+        let Some(sess) = slot.as_mut() else { return Err("Connexion interrompue : recommence.".into()) };
+        if let Some(t) = text {
+            let t = t.trim().replace(['\r', '\n'], "");
+            if t.is_empty() { return Ok(json!({ "need": "password" })); }
+            sess.stdin.write_all(format!("{t}\n").as_bytes()).await.map_err(err)?;
+            let _ = sess.stdin.flush().await;
+        }
     }
-    Ok(ready)
+    login_pump(p, &mut slot, 150).await
+}
+
+/// Connexion abandonnée (fenêtre fermée).
+pub async fn steamcmd_login_cancel() {
+    if let Some(mut s) = LOGIN.lock().await.take() { let _ = s.child.kill().await; }
 }
 
 pub fn ready_for(p: &Pulse, acc: &str) -> bool { steamcmd_exe(p).exists() && p.store.lock().unwrap().data.settings.steamcmd_accounts.iter().any(|a| a == acc) }

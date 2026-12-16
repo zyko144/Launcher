@@ -79,7 +79,7 @@ export function GameSaves({ game }) {
     setBusy('');
   };
   return (
-    <motion.section className="g-card" {...reveal}>
+    <motion.section className="g-card g-saves" {...reveal}>
       <span className="g-label"><Icon name="download" size={13} />Sauvegardes en ligne</span>
       <p className="fine">{info && info.at ? `Dernière sauvegarde en ligne : ${relative(info.at)}${info.bytes ? ` · ${size(info.bytes)}` : ''}` : 'Envoyée sur ton compte Pulse à la fin de chaque partie.'}</p>
       <div className="row" style={{ gap: 8 }}>

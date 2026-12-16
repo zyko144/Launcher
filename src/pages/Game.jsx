@@ -219,7 +219,6 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
 
           <GameClips game={game} />
           <GameAchievements game={game} />
-          <GameSaves game={game} />
 
           {wallpapers.length > 0 && (
             <motion.section className="g-wp" {...reveal(0.05)}>
@@ -246,6 +245,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
               </div>
             </motion.section>
           )}
+          <GameSaves game={game} />
         </div>
       </div>
     </>

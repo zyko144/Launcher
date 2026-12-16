@@ -232,7 +232,7 @@ function PlaySettings() {
   const [s, setS] = useState(null);
   const [id, setId] = useState('');
   const [cmd, setCmd] = useState('');
-  const loginCmd = async (name) => { setCmd(name); try { const ok = await api.steamcmdLogin(name); setCmd(ok ? '' : 'Connexion non terminée : réessaie.'); setS(await api.getSettings()); } catch (e) { setCmd(String(e)); } };
+  const loginCmd = (name) => setCmd(name);
   useEffect(() => { api.getSettings().then((x) => { setS(x); setId(x.discordAppId || ''); }); }, []);
   const set = async (patch) => setS(await api.setSettings(patch));
   if (!s) return <Panel><div className="g-skel"><span className="shimmer" /></div></Panel>;
@@ -248,16 +248,16 @@ function PlaySettings() {
       </Panel>
       <Panel i={0}>
         <h2>Téléchargeur Steam de Pulse</h2>
-        <p>Installe et met à jour tes jeux Steam sans le client Steam (outil officiel SteamCMD de Valve). Connecte chaque compte une fois : une fenêtre s'ouvre, tape toi-même ton mot de passe et ton code Steam Guard. Pulse ne voit jamais ton mot de passe.</p>
+        <p>Installe et met à jour tes jeux Steam sans le client Steam (outil officiel SteamCMD de Valve). Connecte chaque compte une seule fois ; ton mot de passe est envoyé directement à Steam et n'est jamais enregistré par Pulse.</p>
         {(s.steamcmdAccounts || []).length === 0 && <p className="fine">Aucun compte Steam trouvé sur ce PC : connecte-toi une fois dans Steam.</p>}
         {(s.steamcmdAccounts || []).map((a) => (
           <div key={a.name} className="row-between" style={{ marginTop: 10 }}>
             <span><b>{a.persona}</b> <small className="muted">({a.name})</small></span>
-            {a.ready ? <span className="muted">Connecté ✓</span> : <button className="btn-play small-play" disabled={cmd === a.name} onClick={() => loginCmd(a.name)}>{cmd === a.name ? 'Connexion…' : 'Connecter'}</button>}
+            {a.ready ? <span className="muted">Connecté ✓</span> : <button className="btn-play small-play" onClick={() => loginCmd(a.name)}>Connecter</button>}
           </div>
         ))}
-        {cmd && !(s.steamcmdAccounts || []).some((a) => a.name === cmd) && <p className="fine">{cmd}</p>}
       </Panel>
+      {cmd && <SteamCmdLogin account={(s.steamcmdAccounts || []).find((a) => a.name === cmd) || { name: cmd, persona: cmd }} onClose={async () => { setCmd(''); setS(await api.getSettings()); }} />}
       <Panel i={0}>
         <div className="row-between"><div><h2>Vitesse de téléchargement</h2><p>Limite les téléchargements de Pulse (Steam et Epic) pour garder du débit pour le reste.</p></div>
           <select className="input" style={{ width: 160 }} value={s.dlLimit || 0} onChange={(e) => set({ dlLimit: Number(e.target.value) })} aria-label="Vitesse maximale">
@@ -299,5 +299,48 @@ function Updates({ update, onUpdate, updating, onCheckUpdate }) {
         <button className="btn-ghost" onClick={onCheckUpdate}><Icon name="refresh" size={16} />Vérifier</button>
       </div>
     </Panel>
+  );
+}
+
+// Connexion du téléchargeur Steam dans Pulse : mot de passe puis code Steam Guard (ou validation sur le téléphone).
+function SteamCmdLogin({ account, onClose }) {
+  const [step, setStep] = useState('wait');
+  const [text, setText] = useState('');
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(true);
+  const handle = (p) => p.then((r) => {
+    setBusy(false); setText('');
+    if (r && r.ok) { setStep('ok'); return; }
+    setStep(r.need);
+    if (r.need === 'confirm') { setBusy(true); handle(api.steamcmdLoginContinue(null)); }
+  }).catch((e) => { setBusy(false); setErr(String(e)); setStep((x) => (x === 'wait' ? 'fail' : x)); });
+  useEffect(() => { handle(api.steamcmdLogin(account.name)); }, []);
+  const send = (e) => { e.preventDefault(); if (!text.trim()) return; setErr(null); setBusy(true); handle(api.steamcmdLoginContinue(text)); };
+  const close = () => { if (step !== 'ok') api.steamcmdLoginCancel().catch(() => {}); onClose(); };
+  const info = {
+    wait: ['Préparation…', 'La première fois, Pulse prépare le téléchargeur Steam (environ une minute).'],
+    password: ['Mot de passe Steam', `Tape le mot de passe du compte ${account.name}. Il part directement chez Steam.`],
+    email: ['Code Steam Guard', 'Steam vient de t’envoyer un code par e-mail : tape-le ici.'],
+    app: ['Code Steam Guard', 'Ouvre l’appli Steam sur ton téléphone › Steam Guard, et tape le code affiché.'],
+    confirm: ['Confirme sur ton téléphone', 'Ouvre l’appli Steam sur ton téléphone et accepte la connexion.'],
+    fail: ['Connexion impossible', ''],
+    ok: ['Connecté ✓', `Le compte ${account.persona} télécharge maintenant tes jeux sans ouvrir Steam.`],
+  }[step] || ['Connexion', ''];
+  const input = step === 'password' || step === 'email' || step === 'app';
+  return (
+    <motion.div className="modal-wrap" style={{ position: 'fixed' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) close(); }}>
+      <motion.form className="modal glass" onSubmit={send} initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.3 }} style={{ width: 440 }}>
+        <span className="g-label" style={{ margin: 0 }}>Téléchargeur Steam · {account.persona}</span>
+        <h2 style={{ margin: 0, font: '700 24px var(--display)' }}>{info[0]}</h2>
+        <p className="muted" style={{ margin: 0 }}>{info[1]}</p>
+        {(busy && !input) && <div className="g-skel" style={{ height: 6 }}><span className="shimmer" /></div>}
+        {input && <input className="input" autoFocus type={step === 'password' ? 'password' : 'text'} value={text} onChange={(e) => setText(step === 'password' ? e.target.value : e.target.value.toUpperCase())} placeholder={step === 'password' ? 'Mot de passe' : 'Code (5 caractères)'} maxLength={step === 'password' ? 128 : 8} autoComplete="off" spellCheck={false} aria-label={info[0]} />}
+        {err && <p className="fine" style={{ color: '#ffb4ae' }}>{err}</p>}
+        <div className="modal-actions">
+          <button type="button" className="btn-ghost" onClick={close}>{step === 'ok' ? 'Fermer' : 'Annuler'}</button>
+          {input && <button className="btn-play" style={{ height: 44 }} disabled={busy || !text.trim()}>{busy ? 'Vérification…' : 'Valider'}</button>}
+        </div>
+      </motion.form>
+    </motion.div>
   );
 }
