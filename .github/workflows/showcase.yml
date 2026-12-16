@@ -1,5 +1,7 @@
 # Tourne la vidéo de présentation de Pulse (aperçu web, vraies images) et la garde en artefact.
 name: Vidéo de présentation
+permissions:
+  contents: write
 on:
   workflow_dispatch:
   push:
@@ -18,5 +20,8 @@ jobs:
           npx vite preview --mode web --host 127.0.0.1 --port 4173 --strictPort &
           npx -y wait-on http://127.0.0.1:4173 -t 30000
           xvfb-run -a -s "-screen 0 1920x1080x24" node tools/showcase/film.mjs
-      - uses: actions/upload-artifact@v4
-        with: { name: film, path: "film.mp4\nevents.json", retention-days: 7 }
+      - name: Envoi sur la branche video
+        run: |
+          mkdir out && cp film.mp4 events.json out/ && cd out
+          git init -q && git checkout -q -b video && git add . && git -c user.name=pulse-bot -c user.email=bot@pulse.local commit -qm "film"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" video
