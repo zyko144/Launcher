@@ -8,7 +8,13 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, pub disabled_platforms: Vec<String>, /// Clés API Steam en plus (une par compte, pour lire les comptes privés).
-    pub steam_api_keys: Vec<String> }
+    pub steam_api_keys: Vec<String>,
+    /// Mode jeu au lancement (performances max, jeu prioritaire) : activé si absent.
+    pub game_mode: Option<bool>,
+    /// Statut Discord « Joue à … » : identifiant de l'application Discord « Pulse ».
+    pub discord_app_id: String,
+    /// Statut Discord affiché (activé si absent).
+    pub discord_status: Option<bool> }
 
 impl Settings {
     pub fn all_keys(&self) -> Vec<String> {

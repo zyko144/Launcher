@@ -14,6 +14,7 @@ const TABS = [
   { id: 'account', label: 'Compte Pulse' },
   { id: 'library', label: 'Bibliothèque' },
   { id: 'images', label: 'Images' },
+  { id: 'play', label: 'En jeu' },
   { id: 'updates', label: 'Mises à jour' },
 ];
 
@@ -37,6 +38,7 @@ export function Settings(props) {
           {tab === 'account' && <Account {...props} />}
           {tab === 'library' && <LibrarySettings onRescan={props.onRescan} />}
           {tab === 'images' && <Images />}
+          {tab === 'play' && <PlaySettings />}
           {tab === 'updates' && <Updates {...props} />}
         </motion.div>
       </AnimatePresence>
@@ -222,6 +224,35 @@ function Images() {
         {saved && <span className="ok">Enregistrée</span>}
       </div>
     </Panel>
+  );
+}
+
+// ---------- En jeu : mode jeu, statut Discord ----------
+function PlaySettings() {
+  const [s, setS] = useState(null);
+  const [id, setId] = useState('');
+  useEffect(() => { api.getSettings().then((x) => { setS(x); setId(x.discordAppId || ''); }); }, []);
+  const set = async (patch) => setS(await api.setSettings(patch));
+  if (!s) return <Panel><div className="g-skel"><span className="shimmer" /></div></Panel>;
+  return (
+    <>
+      <Panel i={0}>
+        <div className="row-between"><div><h2>Mode jeu</h2><p>Au lancement d'un jeu : Windows passe en performances maximales et le jeu devient prioritaire. Tout revient comme avant quand tu quittes.</p></div>
+          <button className={`switch ${s.gameMode ? 'on' : ''}`} role="switch" aria-checked={s.gameMode} onClick={() => set({ gameMode: !s.gameMode })}><i /></button></div>
+      </Panel>
+      <Panel i={1}>
+        <div className="row-between"><div><h2>Statut Discord</h2><p>Tes amis voient « Joue à » avec le jeu, son image, la boutique et le temps de jeu.</p></div>
+          <button className={`switch ${s.discordStatus ? 'on' : ''}`} role="switch" aria-checked={s.discordStatus} onClick={() => set({ discordStatus: !s.discordStatus })}><i /></button></div>
+        <Steps items={[
+          { text: <>Va sur <button className="link" onClick={() => api.openExternal('https://discord.com/developers/applications')}>discord.com/developers/applications</button> et clique sur <b>New Application</b>, nomme-la <b>Pulse</b>.</>, done: !!s.discordAppId },
+          { text: <>Copie l'<b>Application ID</b> (page General Information) et colle-le ici.</>, done: !!s.discordAppId },
+        ]} />
+        <div className="row">
+          <input className="input" value={id} onChange={(e) => setId(e.target.value)} placeholder="Application ID (ex. 1234567890123456789)" aria-label="Application ID Discord" />
+          <button className="btn-play small-play" disabled={id === (s.discordAppId || '')} onClick={() => set({ discordAppId: id })}>Enregistrer</button>
+        </div>
+      </Panel>
+    </>
   );
 }
 

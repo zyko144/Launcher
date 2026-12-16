@@ -1,3 +1,4 @@
+const mockSettings = { steamGridDbKey: '', version: 'aperçu', gameMode: true, discordStatus: true, discordAppId: '' };
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 // Pont vers Electron (window.pulse). Dans un navigateur : données d'exemple.
@@ -36,8 +37,8 @@ const web = {
       metacritic: { score: 86 }, reviews: { label: 'Très positives', pct: 94, total: 120534 }, screenshots: [],
     };
   },
-  getSettings: async () => ({ steamGridDbKey: '', version: 'aperçu' }),
-  setSettings: async (p) => p,
+  getSettings: async () => ({ ...mockSettings }),
+  setSettings: async (p) => Object.assign(mockSettings, p),
   mergeCloud: async () => ({}),
   openExternal: async (u) => { window.open(u, '_blank'); },
   win: () => {},
@@ -62,6 +63,9 @@ const web = {
   friendCommon: async () => ({ games: [{ appId: '252950', name: 'Rocket League', minutes: 52000 }, { appId: '3527290', name: 'PEAK', minutes: 900 }], error: null }),
   steamOpen: async () => true,
   verify: async () => true,
+  gameClips: async () => ({ installed: true, clips: [1, 2, 3, 4].map((i) => ({ path: `C:/clips/${i}.mp4`, name: `Rocket League ${i}`, at: Date.now() - i * 3600e3, size: 42e6, thumb: null })) }),
+  clipOpen: async () => true,
+  achievements: async () => ({ available: true, private: false, total: 88, done: 31, items: Array.from({ length: 24 }, (_, i) => ({ name: `Succès ${i + 1}`, desc: 'Marque un but en l’air', icon: null, unlocked: i < 9, pct: 3 + i * 4 })) }),
   uninstall: async () => true,
   storeGetFree: async () => true,
   diskStatus: async () => ({ running: false, at: Date.now() - 3600000, steamLibraries: 2, epic: 4, gog: 1, enabled: true }),
@@ -100,6 +104,9 @@ function tauriApi() {
     epicLogout: () => call('epic_logout'),
     prefer: (key) => call('game_prefer', { key }),
     verify: (key) => call('game_verify', { key }),
+    gameClips: (key) => call('game_clips', { key }),
+    clipOpen: (path) => call('clip_open', { path }),
+    achievements: (key) => call('game_achievements', { key }),
     uninstall: (key) => call('game_uninstall', { key }),
     platformsStatus: () => call('platforms_status'),
     platformsSet: (platform, enabled) => call('platforms_set', { platform, enabled: !!enabled }),

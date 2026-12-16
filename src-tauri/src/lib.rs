@@ -1,4 +1,5 @@
 //! Pulse (Tauri) : fenêtre, commandes appelées par l'interface, protocole des images, mode captures.
+mod extras;
 use pulse_core::artwork::Artwork;
 use pulse_core::details::{Details, GameDetails};
 use pulse_core::launcher::Runner;
@@ -298,6 +299,39 @@ async fn game_uninstall(p: S<'_>, key: String) -> Result<bool, String> {
     if ok { Ok(true) } else { Err("La désinstallation a échoué.".into()) }
 }
 
+/// Derniers clips Clipz de ce jeu (lus seulement à l'ouverture de la page du jeu).
+#[tauri::command]
+async fn game_clips(p: S<'_>, key: String) -> Result<Value, String> {
+    let g = find(&p, &key)?;
+    let title = g.title.unwrap_or_default();
+    Ok(tokio::task::spawn_blocking(move || extras::clipz_clips(&title)).await.unwrap_or(Value::Null))
+}
+
+#[tauri::command]
+fn clip_open(path: String) -> bool { extras::clipz_open(&path) }
+
+/// Succès Steam du jeu (compte qui le possède, sinon le compte principal).
+#[tauri::command]
+async fn game_achievements(p: S<'_>, key: String) -> Result<Value, String> {
+    let g = find(&p, &key)?;
+    if g.platform != "steam" { return Ok(json!({ "available": false, "reason": "store" })); }
+    let (keys, who) = {
+        let s = p.store.lock().unwrap();
+        let who = s.data.steam_accounts.iter().find(|a| a.owned.iter().any(|o| o.id == g.store_id)).map(|a| a.steam_id.clone())
+            .or_else(|| g.owner.clone()).or_else(|| s.data.primary().map(|a| a.steam_id.clone()));
+        (s.data.settings.all_keys(), who)
+    };
+    let Some(who) = who else { return Ok(json!({ "available": false, "reason": "account" })) };
+    // Chaque clé voit toujours son propre compte : on garde la réponse la plus complète.
+    let mut best = json!({ "available": false, "reason": "key" });
+    for k in keys {
+        let r = extras::steam_achievements(&p.client, &k, &who, &g.store_id).await;
+        if r["available"] == true && (best["available"] != true || r["private"] == false) { best = r; if best["private"] == false { break; } }
+        else if best["available"] != true { best = r; }
+    }
+    Ok(best)
+}
+
 #[tauri::command]
 fn game_prefer(p: S<'_>, key: String) -> bool { p.library.prefer(&key); p.update.notify_one(); true }
 
@@ -426,25 +460,27 @@ async fn game_wallpaper(p: S<'_>, key: String, source: Option<String>) -> Result
 
 #[tauri::command]
 fn settings_get(p: S<'_>) -> Value {
-    json!({ "steamGridDbKey": p.store.lock().unwrap().data.settings.steam_grid_db_key, "version": p.app.package_info().version.to_string() })
+    let s = p.store.lock().unwrap().data.settings.clone();
+    json!({ "steamGridDbKey": s.steam_grid_db_key, "version": p.app.package_info().version.to_string(), "gameMode": s.game_mode.unwrap_or(true), "discordAppId": s.discord_app_id, "discordStatus": s.discord_status.unwrap_or(true) })
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SettingsPatch { steam_grid_db_key: Option<String> }
+struct SettingsPatch { steam_grid_db_key: Option<String>, game_mode: Option<bool>, discord_app_id: Option<String>, discord_status: Option<bool> }
 
 #[tauri::command]
 fn settings_set(p: S<'_>, patch: SettingsPatch) -> Value {
-    let key = patch.steam_grid_db_key.unwrap_or_default().trim().to_string();
-    let changed = {
+    let mut art = false;
+    {
         let mut s = p.store.lock().unwrap();
-        let changed = s.data.settings.steam_grid_db_key != key;
-        s.data.settings.steam_grid_db_key = key.clone();
+        if let Some(k) = patch.steam_grid_db_key { let k = k.trim().to_string(); art = s.data.settings.steam_grid_db_key != k && !k.is_empty(); s.data.settings.steam_grid_db_key = k; }
+        if let Some(v) = patch.game_mode { s.data.settings.game_mode = Some(v); }
+        if let Some(v) = patch.discord_app_id { s.data.settings.discord_app_id = v.trim().chars().filter(|c| c.is_ascii_digit()).collect(); }
+        if let Some(v) = patch.discord_status { s.data.settings.discord_status = Some(v); if !v { extras::discord_clear(); } }
         s.save();
-        changed
-    };
-    if changed && !key.is_empty() { p.library.missing_art(); }
-    json!({ "steamGridDbKey": key })
+    }
+    if art { p.library.missing_art(); }
+    settings_get(p)
 }
 
 #[tauri::command]
@@ -1118,8 +1154,10 @@ pub fn run() {
             let h2 = handle.clone();
             let store_s = store.clone();
             let upd_s = update.clone();
+            // États des jeux : envoyés à l'interface, et au mode jeu / statut Discord.
+            let (state_tx, mut state_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
             let runner = Runner::new(
-                Arc::new(move |key, state| { let _ = h1.emit("game:state", json!({ "key": key, "state": state })); }),
+                Arc::new(move |key, state| { let _ = h1.emit("game:state", json!({ "key": key, "state": state })); let _ = state_tx.send((key.to_string(), state.to_string())); }),
                 Arc::new(move |key, minutes| {
                     store_s.lock().unwrap().add_session(key, minutes);
                     let _ = h2.emit("game:session", json!({ "key": key, "minutes": minutes }));
@@ -1128,6 +1166,28 @@ pub fn run() {
             );
             let details = Details { dir: data_dir.join("details"), client: client.clone(), artwork: artwork.clone() };
             let pulse = Arc::new(Pulse { app: handle.clone(), data_dir: data_dir.clone(), store, artwork: artwork.clone(), library: library.clone(), details, runner, client, demo: demo_dir.is_some(), watching: Mutex::new(HashSet::new()), paused: Mutex::new(false), cancelled: Mutex::new(HashSet::new()), demo_ready: Mutex::new(None), update: update.clone(), legendary: legendary.clone(), epic_jobs: Mutex::new(Default::default()) });
+
+            {
+                let p = pulse.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut playing: HashSet<String> = HashSet::new();
+                    while let Some((key, state)) = state_rx.recv().await {
+                        let g = p.library.find(&key);
+                        let s = p.store.lock().unwrap().data.settings.clone();
+                        match state.as_str() {
+                            "running" => {
+                                playing.insert(key.clone());
+                                if s.game_mode.unwrap_or(true) { let dir = g.as_ref().and_then(|g| g.install_dir.clone()); tokio::task::spawn_blocking(move || extras::game_mode_on(dir.as_deref())); }
+                                if let (Some(g), true) = (g, s.discord_status.unwrap_or(true)) { let img = extras::public_image(&g); let id = s.discord_app_id.clone(); tokio::task::spawn_blocking(move || extras::discord_set(&id, &g, img)); }
+                            }
+                            "idle" | "failed" => {
+                                if playing.remove(&key) && playing.is_empty() { tokio::task::spawn_blocking(|| { extras::game_mode_off(); extras::discord_clear(); }); }
+                            }
+                            _ => {}
+                        }
+                    }
+                });
+            }
 
             // Mise à jour de l'interface : au plus une fois toutes les 0,9 s.
             { let u = update.clone(); *artwork.on_update.lock().unwrap() = Some(Arc::new(move |_k: &str| u.notify_one())); }
@@ -1189,7 +1249,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
+            library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
             steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
