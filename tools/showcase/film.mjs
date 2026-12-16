@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 
-const URL = 'http://localhost:4173/?vitrine';
+const URL = 'http://127.0.0.1:4173/?vitrine';
 const events = [];
 let t0 = 0;
 const mark = (type) => events.push({ type, t: (Date.now() - t0) / 1000 });
