@@ -163,12 +163,12 @@ pub fn account_id(steam_id: &str) -> Option<String> {
     steam_id.parse::<u64>().ok().and_then(|v| v.checked_sub(76561197960265728)).map(|v| v.to_string())
 }
 
-pub const RETURN: &str = "https://pulse.invalid/steam-login";
+pub const RETURN: &str = "https://localhost/pulse-steam-login";
 
 pub fn openid_url() -> String {
     let q = [
         ("openid.ns", "http://specs.openid.net/auth/2.0"), ("openid.mode", "checkid_setup"), ("openid.return_to", RETURN),
-        ("openid.realm", "https://pulse.invalid/"), ("openid.identity", "http://specs.openid.net/auth/2.0/identifier_select"),
+        ("openid.realm", "https://localhost/"), ("openid.identity", "http://specs.openid.net/auth/2.0/identifier_select"),
         ("openid.claimed_id", "http://specs.openid.net/auth/2.0/identifier_select"),
     ];
     let qs: Vec<String> = q.iter().map(|(k, v)| format!("{}={}", k, urlencoding::encode(v))).collect();
