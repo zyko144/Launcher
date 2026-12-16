@@ -13,3 +13,4 @@ src-tauri/target/
 crates/*/target/
 src-tauri/gen/
 Cargo.lock.bak
+public/showcase/

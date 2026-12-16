@@ -5,11 +5,28 @@ import { listen } from '@tauri-apps/api/event';
 import { mockLibrary } from './mock.js';
 
 const noop = () => () => {};
+const SHOWCASE = typeof location !== 'undefined' && location.search.includes('vitrine');
+let showcaseData = null;
+async function showcaseLibrary() {
+  showcaseData = await (await fetch('/showcase/data.json')).json();
+  const now = Date.now();
+  const games = showcaseData.games.map((s, i) => ({
+    key: `${s.platform}:${s.id}`, steamId: s.id, title: s.title, platform: s.platform, alsoOn: s.title === 'Rocket League' ? ['epic'] : [], installed: s.installed, installing: false,
+    canInstall: !s.installed, canLaunch: s.installed, sizeBytes: (8 + (i * 13) % 90) * 1024 ** 3, installDir: null, playtime: s.playtime, tracked: 0,
+    lastPlayed: new Date(now - i * 86400000 * (i < 6 ? 1 : 3)).toISOString(), favorite: i % 6 === 0, owned: s.installed ? true : null,
+    variants: s.title === 'Rocket League' ? [{ key: `steam:${s.id}`, platform: 'steam', installed: true }, { key: 'epic:Sugar', platform: 'epic', installed: true }] : [],
+    art: s.art,
+  }));
+  const detected = {};
+  for (const g of games) detected[g.platform] = (detected[g.platform] || 0) + 1;
+  return { games, platforms: { detected }, demo: false };
+}
 let mock = null;
 
 const web = {
   isElectron: false,
-  getLibrary: async () => (mock = mock || mockLibrary()),
+  // ?vitrine : vraies images (public/showcase, préparé par tools/showcase/fetch.mjs) pour la vidéo de présentation.
+  getLibrary: async () => (mock = mock || (SHOWCASE ? await showcaseLibrary() : mockLibrary())),
   rescan: async () => mock,
   launch: async () => true,
   install: async () => true,
@@ -28,6 +45,7 @@ const web = {
   setWallpaper: async () => true,
   details: async (key) => {
     const g = mock && mock.games.find((x) => x.key === key);
+    if (SHOWCASE && g && showcaseData.details[g.steamId]) return showcaseData.details[g.steamId];
     return {
       found: true, steamAppId: '0', storeUrl: 'https://store.steampowered.com',
       short: `${g ? g.title : 'Ce jeu'} t'emmène dans une aventure en coopération où chaque partie est différente. (Texte d'exemple : dans l'appli, la vraie description vient du magasin Steam.)`,
@@ -63,9 +81,9 @@ const web = {
   friendCommon: async () => ({ games: [{ appId: '252950', name: 'Rocket League', minutes: 52000 }, { appId: '3527290', name: 'PEAK', minutes: 900 }], error: null }),
   steamOpen: async () => true,
   verify: async () => true,
-  gameClips: async () => ({ installed: true, clips: [1, 2, 3, 4].map((i) => ({ path: `C:/clips/${i}.mp4`, name: `Rocket League ${i}`, at: Date.now() - i * 3600e3, size: 42e6, thumb: null })) }),
+  gameClips: async () => (SHOWCASE ? { clips: [] } : { installed: true, clips: [1, 2, 3, 4].map((i) => ({ path: `C:/clips/${i}.mp4`, name: `Rocket League ${i}`, at: Date.now() - i * 3600e3, size: 42e6, thumb: null })) }),
   clipOpen: async () => true,
-  achievements: async () => ({ available: true, private: false, total: 88, done: 31, items: Array.from({ length: 24 }, (_, i) => ({ name: `Succès ${i + 1}`, desc: 'Marque un but en l’air', icon: null, unlocked: i < 9, pct: 3 + i * 4 })) }),
+  achievements: async () => (SHOWCASE ? { available: false } : { available: true, private: false, total: 88, done: 31, items: Array.from({ length: 24 }, (_, i) => ({ name: `Succès ${i + 1}`, desc: 'Marque un but en l’air', icon: null, unlocked: i < 9, pct: 3 + i * 4 })) }),
   uninstall: async () => true,
   storeGetFree: async () => true,
   diskStatus: async () => ({ running: false, at: Date.now() - 3600000, steamLibraries: 2, epic: 4, gog: 1, enabled: true }),
