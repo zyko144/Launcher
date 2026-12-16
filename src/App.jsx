@@ -344,7 +344,7 @@ export default function App() {
           {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
           {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} onStarted={(it) => flash(`${it.name} ajouté à ton compte, téléchargement lancé`)} onError={(m) => flash(simpleError(m))} />}
           {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}
-          {page === 'settings' && <Settings key={settingsTab} tab={settingsTab} onGuide={() => setGuide(true)} update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
+          {page === 'settings' && <Settings key={settingsTab} tab={settingsTab} onGuide={() => setGuide(true)} update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} onProfile={setProfile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
           </Suspense>
         </motion.main>
       </AnimatePresence>

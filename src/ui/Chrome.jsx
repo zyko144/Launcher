@@ -9,8 +9,8 @@ export function Avatar({ profile, size = 36 }) {
   const name = (profile && profile.username) || 'Invité';
   const hue = profile ? profile.avatar_hue : 225;
   return (
-    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.42, background: `linear-gradient(140deg, hsl(${hue} 70% 58%), hsl(${(hue + 40) % 360} 60% 22%))` }}>
-      {profile ? name.slice(0, 1).toUpperCase() : <Icon name="user" size={size * 0.5} />}
+    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.42, overflow: 'hidden', background: `linear-gradient(140deg, hsl(${hue} 70% 58%), hsl(${(hue + 40) % 360} 60% 22%))` }}>
+      {profile && profile.avatar_url ? <img src={profile.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : profile ? name.slice(0, 1).toUpperCase() : <Icon name="user" size={size * 0.5} />}
     </span>
   );
 }

@@ -86,11 +86,11 @@ function PulseFriends({ onChat, chat }) {
       </form>
       {msg && <p className="muted" style={{ fontSize: 12 }}>{msg}</p>}
       {incoming.map((f) => (
-        <div key={f.id} className="f-row"><FriendAvatar f={{ name: f.username, state: 'offline' }} /><div><b>{f.username}</b><small>Veut être ton ami sur Pulse</small></div>
+        <div key={f.id} className="f-row"><FriendAvatar f={{ name: f.username, avatar: f.avatar_url, state: 'offline' }} /><div><b>{f.username}</b><small>Veut être ton ami sur Pulse</small></div>
           <span className="row" style={{ marginLeft: 'auto', gap: 6 }}><button className="btn-ghost small" onClick={() => respond(f.id, true)}>Accepter</button><button className="btn-ghost small" onClick={() => respond(f.id, false)}>Refuser</button></span></div>
       ))}
       {friends.map((f) => (
-        <button key={f.id} className={`f-row ${chat && chat.id === f.id ? 'on' : ''}`} onClick={() => onChat(f)}><FriendAvatar f={{ name: f.username, state: state(f) }} /><div><b>{f.username}</b><small className={state(f)}>{state(f) === 'ingame' ? f.game : STATE[state(f)]}</small></div>{f.unread > 0 && <span className="badge" style={{ marginLeft: 'auto' }}>{f.unread}</span>}</button>
+        <button key={f.id} className={`f-row ${chat && chat.id === f.id ? 'on' : ''}`} onClick={() => onChat(f)}><FriendAvatar f={{ name: f.username, avatar: f.avatar_url, state: state(f) }} /><div><b>{f.username}</b><small className={state(f)}>{state(f) === 'ingame' ? f.game : STATE[state(f)]}</small></div>{f.unread > 0 && <span className="badge" style={{ marginLeft: 'auto' }}>{f.unread}</span>}</button>
       ))}
     </section>
   );
@@ -147,7 +147,7 @@ function PulseChat({ f }) {
   };
   return (
     <motion.aside className="f-panel glass" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }} transition={{ duration: 0.35, ease }} style={{ display: 'flex', flexDirection: 'column' }}>
-      <div className="f-head"><FriendAvatar f={{ name: f.username, state: 'online' }} size={48} /><div><h2>{f.username}</h2><small>{f.game ? `Joue à ${f.game}` : 'Ami Pulse'}</small></div></div>
+      <div className="f-head"><FriendAvatar f={{ name: f.username, avatar: f.avatar_url, state: 'online' }} size={48} /><div><h2>{f.username}</h2><small>{f.game ? `Joue à ${f.game}` : 'Ami Pulse'}</small></div></div>
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 0', minHeight: 240, maxHeight: '55vh' }}>
         {msgs && msgs.length === 0 && <p className="muted">Pas encore de message. Dis bonjour !</p>}
         {(msgs || []).map((m) => (

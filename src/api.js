@@ -94,7 +94,7 @@ const web = {
   gameSize: async () => 52e9,
   gameSaves: async (key, action) => (action === 'info' ? { at: new Date(Date.now() - 3600e3).toISOString(), bytes: 2.4e6 } : { ok: true }),
   onSavesAuto: () => () => {},
-  friendAction: async (action) => (action === 'list' ? { requests: [{ steamId: '7', name: 'Yanis', avatar: null, incoming: true }] } : { ok: true }),
+  friendAction: async (action) => (action === 'avatar' ? { ok: true } : action === 'list' ? { requests: [{ steamId: '7', name: 'Yanis', avatar: null, incoming: true }] } : { ok: true }),
   verify: async () => true,
   gameClips: async () => (SHOWCASE ? { clips: [] } : { installed: true, clips: [1, 2, 3, 4].map((i) => ({ path: `C:/clips/${i}.mp4`, name: `Rocket League ${i}`, at: Date.now() - i * 3600e3, size: 42e6, thumb: null })) }),
   clipOpen: async () => true,

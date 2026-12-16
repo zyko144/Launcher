@@ -7,6 +7,7 @@ import { PlatformIcon } from '../ui/PlatformIcon.jsx';
 import { api } from '../api.js';
 import { platformName, relative } from '../format.js';
 import { simpleError } from '../errors.js';
+import { setAvatar, clearAvatar } from '../cloud.js';
 
 const ease = [0.22, 1, 0.36, 1];
 const TABS = [
@@ -156,8 +157,9 @@ function Stores({ onRescan }) {
 }
 
 // ---------- Compte Pulse ----------
-function Account({ profile, email, onLogout, onLogin }) {
+function Account({ profile, email, onLogout, onLogin, onProfile }) {
   return (
+    <>
     <Panel>
       <h2>Compte Pulse</h2>
       {profile ? (
@@ -172,6 +174,8 @@ function Account({ profile, email, onLogout, onLogin }) {
         </div>
       )}
     </Panel>
+    {profile && <AvatarPicker profile={profile} onProfile={onProfile} />}
+    </>
   );
 }
 
@@ -342,5 +346,46 @@ function SteamCmdLogin({ account, onClose }) {
         </div>
       </motion.form>
     </motion.div>
+  );
+}
+
+// Photo de profil : visible par tous les joueurs Pulse, et en option sur ton compte Steam.
+function AvatarPicker({ profile, onProfile }) {
+  const [steam, setSteam] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const pick = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await setAvatar(file);
+      if (onProfile && r.profile) onProfile(r.profile);
+      if (steam) {
+        setMsg('Photo enregistrée ✓ · envoi sur Steam…');
+        const s = await api.friendAction('avatar', r.jpeg, true).catch((x) => ({ error: String(x) }));
+        setMsg(s && s.ok ? 'Photo enregistrée sur Pulse et sur Steam ✓' : `Photo enregistrée sur Pulse ✓ · Steam : ${(s && s.error) || 'connecte-toi à Steam puis réessaie.'}`);
+      } else setMsg('Photo enregistrée ✓');
+    } catch (x) { setMsg(x.message || String(x)); }
+    setBusy(false);
+  };
+  return (
+    <Panel>
+      <h2>Photo de profil</h2>
+      <p>Tes amis Pulse la voient partout : liste d’amis, messages, « en jeu ». Les GIF restent animés dans Pulse.</p>
+      <div className="row" style={{ gap: 16, marginTop: 12, flexWrap: 'wrap' }}>
+        <Avatar profile={profile} size={72} />
+        <label className="btn-play small-play" style={{ cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1 }}>
+          {busy ? 'Envoi…' : 'Choisir une image'}
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={pick} disabled={busy} hidden />
+        </label>
+        {profile.avatar_url && <button className="btn-ghost small" disabled={busy} onClick={async () => { const p = await clearAvatar(); if (p && onProfile) onProfile(p); }}>Retirer</button>}
+        <label className="row" style={{ gap: 8, fontSize: 13, cursor: 'pointer' }}>
+          <input type="checkbox" checked={steam} onChange={(e) => setSteam(e.target.checked)} /> Mettre aussi sur mon compte Steam
+        </label>
+      </div>
+      {msg && <p className="fine">{msg}</p>}
+    </Panel>
   );
 }

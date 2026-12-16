@@ -1018,9 +1018,12 @@ async fn resolve_steam_id(p: &Pulse, input: &str) -> Option<String> {
 /// Passe par la page Steam de la communauté dans une fenêtre cachée (connexion demandée une seule fois).
 #[tauri::command]
 async fn steam_friend_action(p: S<'_>, action: String, target: Option<String>, interactive: bool) -> Result<Value, String> {
-    if !["list", "add", "accept", "ignore", "cancel"].contains(&action.as_str()) { return Err("Action inconnue.".into()); }
+    if !["list", "add", "accept", "ignore", "cancel", "avatar"].contains(&action.as_str()) { return Err("Action inconnue.".into()); }
     let sid = match (&action[..], target) {
         ("list", _) => String::new(),
+        // Photo de profil Steam : image JPEG en base64 (jamais de code, seulement ces caractères).
+        ("avatar", Some(t)) if t.len() < 1_500_000 && !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=') => t,
+        ("avatar", _) => return Err("Image invalide (1 Mo maximum).".into()),
         (_, Some(t)) => resolve_steam_id(&p, &t).await.ok_or("Joueur Steam introuvable : colle le lien de son profil ou son code ami.")?,
         _ => return Err("Joueur Steam manquant.".into()),
     };
@@ -1028,6 +1031,7 @@ async fn steam_friend_action(p: S<'_>, action: String, target: Option<String>, i
 var go=function(c,d){location.href='https://pulse.invalid/s?c='+c+'&d='+encodeURIComponent(d||'');};
 if(location.pathname.indexOf('/login')===0){window.__pulse=1;go('login');return;}
 if(!window.g_sessionID)return;window.__pulse=1;var A='__A__',S='__S__';
+if(A==='avatar'){var b=atob(S),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);var f=new FormData();f.append('MAX_FILE_SIZE',String(u.length));f.append('type','player_avatar_image');f.append('sId',String(window.g_steamID||''));f.append('sessionid',g_sessionID);f.append('doSub','1');f.append('json','1');f.append('avatar',new Blob([u],{type:'image/jpeg'}),'avatar.jpg');fetch('/actions/FileUploader/',{method:'POST',credentials:'include',body:f}).then(function(r){return r.text().then(function(t){go(r.ok&&/"success"\s*:\s*true/.test(t)?'ok':'http'+r.status,t.slice(0,300));});}).catch(function(){go('net');});return;}
 if(A==='list'){var out=[];document.querySelectorAll('[data-steamid]').forEach(function(r){var id=r.getAttribute('data-steamid');if(!/^7656\d{13}$/.test(id)||out.some(function(o){return o.steamId===id}))return;var h=r.innerHTML;if(!/accept|cancel|ignore|annuler|ignorer/i.test(h))return;var n=r.querySelector('.friend_block_content,.invite_block_name,a');var im=r.querySelector('img');out.push({steamId:id,name:n?n.textContent.trim().split('\n')[0].trim():id,avatar:im?im.src:null,incoming:/accept/i.test(h)&&!/cancel|annuler/i.test(h)});});go('ok',JSON.stringify(out.slice(0,40)));return;}
 var url=A==='ignore'?'/actions/IgnoreFriendInviteAjax':A==='cancel'?'/actions/RemoveFriendAjax':'/actions/AddFriendAjax';
 var b='sessionID='+encodeURIComponent(g_sessionID)+'&steamid='+S+(A==='accept'?'&accept_invite=1':A==='add'?'&accept_invite=0':'');

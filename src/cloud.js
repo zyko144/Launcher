@@ -98,3 +98,38 @@ export async function pulseSend(friendId, body) {
   const { error } = await supabase.from('pulse_messages').insert({ from_id: s.session.user.id, to_id: friendId, body: body.slice(0, 2000) });
   if (error) throw error;
 }
+
+// Photo de profil : redimensionnée (256 px) puis envoyée sur le compte Pulse. Les GIF gardent leur animation.
+function toJpeg(img, size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const k = Math.max(size / img.width, size / img.height);
+  const w = img.width * k, h = img.height * k;
+  c.getContext('2d').drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+  return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
+}
+export async function setAvatar(file) {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('Choisis une image PNG, JPG, WEBP ou GIF.');
+  if (file.size > 3 * 1024 * 1024) throw new Error('Image trop lourde (3 Mo maximum).');
+  const { data: s } = await supabase.auth.getSession();
+  if (!s.session) throw new Error('Connecte-toi à ton compte Pulse.');
+  const img = await createImageBitmap(file);
+  const jpeg = await toJpeg(img, 256);
+  const gif = file.type === 'image/gif';
+  const body = gif ? file : jpeg;
+  const path = `${s.session.user.id}/avatar.${gif ? 'gif' : 'jpg'}`;
+  const up = await supabase.storage.from('pulse-avatars').upload(path, body, { upsert: true, contentType: gif ? 'image/gif' : 'image/jpeg', cacheControl: '60' });
+  if (up.error) throw new Error("L'envoi de l'image a échoué.");
+  const url = `${supabase.storage.from('pulse-avatars').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
+  const { data, error } = await supabase.from('pulse_profiles').update({ avatar_url: url }).eq('id', s.session.user.id).select().maybeSingle();
+  if (error) throw new Error("L'enregistrement de la photo a échoué.");
+  // Version JPEG (base64) pour l'appliquer aussi sur Steam.
+  const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(jpeg); });
+  return { profile: data, jpeg: b64 };
+}
+export async function clearAvatar() {
+  const { data: s } = await supabase.auth.getSession();
+  if (!s.session) return null;
+  const { data } = await supabase.from('pulse_profiles').update({ avatar_url: null }).eq('id', s.session.user.id).select().maybeSingle();
+  return data;
+}
