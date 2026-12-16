@@ -12,7 +12,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Fenêtre « application » en plein écran : ni onglets ni barre d'adresse à l'image.
 const ctx = await chromium.launchPersistentContext('/tmp/vitrine-profil', { headless: false, viewport: null, ignoreDefaultArgs: ['--enable-automation'],
-  args: [`--app=${URL}`, '--start-fullscreen', '--window-position=0,0', '--window-size=1920,1080', '--disable-infobars', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run', '--disable-features=Translate'] });
+  args: [`--app=${URL}`, '--test-type', '--start-fullscreen', '--window-position=0,0', '--window-size=1920,1080', '--disable-infobars', '--hide-scrollbars', '--force-device-scale-factor=1', '--no-first-run', '--disable-features=Translate'] });
 await ctx.addInitScript(() => {
   localStorage.setItem('pulse-guest', '1'); localStorage.setItem('pulse-steam-asked', '1');
   // Curseur de présentation : point blanc avec halo, onde au clic
