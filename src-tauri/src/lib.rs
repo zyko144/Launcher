@@ -1,5 +1,6 @@
 //! Pulse (Tauri) : fenêtre, commandes appelées par l'interface, protocole des images, mode captures.
 mod extras;
+mod more;
 use pulse_core::artwork::Artwork;
 use pulse_core::details::{Details, GameDetails};
 use pulse_core::launcher::Runner;
@@ -124,12 +125,18 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
     if g.platform == "steam" {
         let Some(steam_dir) = sp.clone() else { return Err("Steam n'est pas installé.".into()) };
         let lib = library.map(PathBuf::from).unwrap_or_else(|| steam_dir.clone());
-        ensure_steam_owner(&p, &g).await?;
-        let owner = steam_account::current_steam_id(Some(&steam_dir));
-        steam::write_install_manifest(&lib, &g.store_id, g.title.as_deref().unwrap_or("Game"), owner.as_deref()).map_err(|_| "Impossible d'installer sur ce disque : choisis-en un autre.".to_string())?;
-        let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
-        pulse_core::launcher::restart_steam_silent(Some(&steam_dir)).await;
-        watch_install(p.inner().clone(), g);
+        // Téléchargeur Steam de Pulse (SteamCMD) : sans le client Steam. En cas d'échec, Steam caché prend le relais.
+        if more::steamcmd_ready(&p) && !p.runner.any_running() {
+            let p2 = p.inner().clone();
+            tokio::spawn(async move {
+                let folder = steam::folder_name(g.title.as_deref().unwrap_or("Game"));
+                if let Err(e) = more::steamcmd_install(&p2, &g.key, &g.store_id, &lib, &folder, false).await {
+                    if e != "login" { let _ = steam_client_install(&p2, g, lib, steam_dir).await; }
+                }
+            });
+            return Ok(true);
+        }
+        steam_client_install(&p, g, lib, steam_dir).await?;
         return Ok(true);
     }
     if g.platform == "epic" && p.store.lock().unwrap().data.epic_account.is_some() {
@@ -140,6 +147,19 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
     }
     p.runner.install(&g, sp.as_deref()).await?;
     Ok(true)
+}
+
+/// Téléchargement par le client Steam relancé en arrière-plan.
+async fn steam_client_install(p: &Arc<Pulse>, g: Game, lib: PathBuf, steam_dir: PathBuf) -> Result<(), String> {
+    {
+        ensure_steam_owner(p, &g).await?;
+        let owner = steam_account::current_steam_id(Some(&steam_dir));
+        steam::write_install_manifest(&lib, &g.store_id, g.title.as_deref().unwrap_or("Game"), owner.as_deref()).map_err(|_| "Impossible d'installer sur ce disque : choisis-en un autre.".to_string())?;
+        let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
+        pulse_core::launcher::restart_steam_silent(Some(&steam_dir)).await;
+        watch_install(p.clone(), g);
+    }
+    Ok(())
 }
 
 fn default_games_dir() -> PathBuf {
@@ -268,6 +288,14 @@ async fn game_verify(p: S<'_>, key: String) -> Result<bool, String> {
         "epic" if p.store.lock().unwrap().data.epic_account.is_some() => {
             let folder = g.install_dir.clone().map(PathBuf::from).unwrap_or_else(|| default_games_dir().join(steam::folder_name(g.title.as_deref().unwrap_or(&g.store_id))));
             start_epic_job(p.inner().clone(), g, folder, true);
+            Ok(true)
+        }
+        "steam" if more::steamcmd_ready(&p) && g.install_dir.is_some() => {
+            let dir = PathBuf::from(g.install_dir.clone().unwrap());
+            let folder = dir.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            let lib = dir.parent().and_then(|c| c.parent()).and_then(|s| s.parent()).map(PathBuf::from).ok_or("Dossier du jeu introuvable.")?;
+            let p2 = p.inner().clone();
+            tokio::spawn(async move { let _ = more::steamcmd_install(&p2, &g.key, &g.store_id, &lib, &folder, true).await; });
             Ok(true)
         }
         "steam" => { let _ = open::that_detached(format!("steam://validate/{}", g.store_id)); Ok(true) }
@@ -461,12 +489,12 @@ async fn game_wallpaper(p: S<'_>, key: String, source: Option<String>) -> Result
 #[tauri::command]
 fn settings_get(p: S<'_>) -> Value {
     let s = p.store.lock().unwrap().data.settings.clone();
-    json!({ "steamGridDbKey": s.steam_grid_db_key, "version": p.app.package_info().version.to_string(), "gameMode": s.game_mode.unwrap_or(true), "discordAppId": s.discord_app_id, "discordStatus": s.discord_status.unwrap_or(true) })
+    json!({ "steamGridDbKey": s.steam_grid_db_key, "version": p.app.package_info().version.to_string(), "gameMode": s.game_mode.unwrap_or(true), "discordAppId": s.discord_app_id, "discordStatus": s.discord_status.unwrap_or(true), "autostart": s.autostart.unwrap_or(true), "forceFront": s.force_front.unwrap_or(true), "steamcmd": more::steamcmd_ready(&p), "steamcmdAccount": more::account_name(&p) })
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SettingsPatch { steam_grid_db_key: Option<String>, game_mode: Option<bool>, discord_app_id: Option<String>, discord_status: Option<bool> }
+struct SettingsPatch { steam_grid_db_key: Option<String>, game_mode: Option<bool>, discord_app_id: Option<String>, discord_status: Option<bool>, autostart: Option<bool>, force_front: Option<bool> }
 
 #[tauri::command]
 fn settings_set(p: S<'_>, patch: SettingsPatch) -> Value {
@@ -477,6 +505,9 @@ fn settings_set(p: S<'_>, patch: SettingsPatch) -> Value {
         if let Some(v) = patch.game_mode { s.data.settings.game_mode = Some(v); }
         if let Some(v) = patch.discord_app_id { s.data.settings.discord_app_id = v.trim().chars().filter(|c| c.is_ascii_digit()).collect(); }
         if let Some(v) = patch.discord_status { s.data.settings.discord_status = Some(v); if !v { extras::discord_clear(); } }
+        if let Some(v) = patch.autostart { s.data.settings.autostart = Some(v); }
+        if let Some(v) = patch.force_front { s.data.settings.force_front = Some(v); }
+        if !p.demo { more::apply_startup(s.data.settings.autostart.unwrap_or(true), s.data.settings.force_front.unwrap_or(true)); }
         s.save();
     }
     if art { p.library.missing_art(); }
@@ -888,7 +919,9 @@ fn install_locations(p: S<'_>, key: String) -> Value {
 
 #[tauri::command]
 async fn store_featured(p: S<'_>) -> Result<Value, String> {
-    let rows = pulse_core::steamweb::featured(&p.client).await?;
+    let (rows, wish) = tokio::join!(pulse_core::steamweb::featured(&p.client), more::wishlist(&p));
+    let mut rows = rows?;
+    if !wish.is_empty() { rows.insert(0, ("Ta liste de souhaits".to_string(), wish)); }
     Ok(json!(rows.into_iter().map(|(label, items)| json!({ "label": label, "items": items })).collect::<Vec<_>>()))
 }
 
@@ -909,6 +942,29 @@ async fn friends_list(p: S<'_>) -> Result<Value, String> {
     match pulse_core::steamweb::friends(&p.client, &me.steam_id, &key).await {
         Ok(f) => Ok(json!({ "friends": f, "error": null })),
         Err(e) => Ok(json!({ "friends": [], "error": e })),
+    }
+}
+
+#[tauri::command]
+async fn steamcmd_login(p: S<'_>) -> Result<bool, String> { more::steamcmd_login(&p).await }
+
+#[tauri::command]
+fn steam_chat(p: S<'_>) -> Result<bool, String> { more::open_chat(&p).map(|_| true) }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudArgs { url: String, key: String, token: String, uid: String }
+impl CloudArgs { fn get(self) -> more::Cloud { more::Cloud { url: self.url, key: self.key, token: self.token, uid: self.uid } } }
+
+/// Sauvegardes en ligne : « backup » (envoyer), « restore » (récupérer), « info » (date de la dernière).
+#[tauri::command]
+async fn game_saves(p: S<'_>, key: String, action: String, cloud: CloudArgs) -> Result<Value, String> {
+    let g = find(&p, &key)?;
+    let c = cloud.get();
+    match action.as_str() {
+        "backup" => more::saves_backup(&p, &g, &c).await,
+        "restore" => more::saves_restore(&p, &g, &c).await,
+        _ => Ok(more::saves_info(&p, &g, &c).await),
     }
 }
 
@@ -1191,6 +1247,7 @@ pub fn run() {
     }
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .register_asynchronous_uri_scheme_protocol("pulse-art", move |_ctx, request, responder| {
             let dir = art_for_proto.lock().unwrap().clone();
             let path = request.uri().path().to_string();
@@ -1246,6 +1303,7 @@ pub fn run() {
                                 if let (Some(g), true) = (g, s.discord_status.unwrap_or(true)) { let img = extras::public_image(&g); let id = s.discord_app_id.clone(); tokio::task::spawn_blocking(move || extras::discord_set(&id, &g, img)); }
                             }
                             "idle" | "failed" => {
+                                if playing.contains(&key) && state == "idle" { let _ = p.app.emit("saves:auto", json!({ "key": key })); }
                                 if playing.remove(&key) && playing.is_empty() { tokio::task::spawn_blocking(|| { extras::game_mode_off(); extras::discord_clear(); }); }
                             }
                             _ => {}
@@ -1268,7 +1326,29 @@ pub fn run() {
                 });
             }
             app.manage(pulse.clone());
-            if let Some(w) = app.get_webview_window("main") { let _ = w.show(); }
+            if let Some(w) = app.get_webview_window("main") { let _ = w.show(); if std::env::args().any(|a| a == "--autostart") { let _ = w.minimize(); } }
+            if demo_dir.is_none() && captures.is_none() {
+                let s = pulse.store.lock().unwrap().data.settings.clone();
+                more::apply_startup(s.autostart.unwrap_or(true), s.force_front.unwrap_or(true));
+                // Steam et Epic gardés en arrière-plan.
+                let p = pulse.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        if p.store.lock().unwrap().data.settings.force_front.unwrap_or(true) { let _ = tokio::task::spawn_blocking(more::keep_front).await; }
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                    }
+                });
+                // Liste de souhaits surveillée et jeux Steam mis à jour sans Steam : au démarrage puis toutes les 6 h.
+                let p = pulse.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    loop {
+                        more::wishlist_watch(&p).await;
+                        more::steamcmd_update_all(&p).await;
+                        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+                    }
+                });
+            }
 
             if let Some(dir) = captures.clone() {
                 let p = pulse.clone();
@@ -1316,7 +1396,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steamcmd_login, steam_chat, game_saves, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

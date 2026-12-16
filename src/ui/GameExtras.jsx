@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from './Icons.jsx';
 import { api } from '../api.js';
+import { cloudArgs } from '../cloud.js';
 import { relative, size } from '../format.js';
 
 const ease = [0.22, 1, 0.36, 1];
@@ -55,6 +56,37 @@ export function GameAchievements({ game }) {
         ))}
       </div>
       {items.length > 18 && <button className="link more" onClick={() => setAll(!all)}>{all ? 'Réduire' : `Voir les ${items.length} succès`}</button>}
+    </motion.section>
+  );
+}
+
+// Sauvegardes en ligne : envoyées à la fin de chaque partie, récupérables sur un autre PC.
+export function GameSaves({ game }) {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState(null);
+  const run = async (action) => {
+    const c = await cloudArgs().catch(() => null);
+    if (!c) { if (action !== 'info') setMsg('Connecte-toi à ton compte Pulse pour sauvegarder en ligne.'); return null; }
+    return api.gameSaves(game.key, action, c);
+  };
+  useEffect(() => { setInfo(null); setMsg(null); run('info').then((r) => r && setInfo(r)).catch(() => {}); }, [game.key]);
+  if (!game.installed) return null;
+  const go = async (action, ok) => {
+    if (action === 'restore' && !window.confirm('Remplacer ta partie sur ce PC par la sauvegarde en ligne ?')) return;
+    setBusy(action); setMsg(null);
+    try { const r = await run(action); if (r) { setMsg(ok); setInfo(await run('info')); } } catch (e) { setMsg(String(e)); }
+    setBusy('');
+  };
+  return (
+    <motion.section className="g-card" {...reveal}>
+      <span className="g-label"><Icon name="download" size={13} />Sauvegardes en ligne</span>
+      <p className="fine">{info && info.at ? `Dernière sauvegarde en ligne : ${relative(info.at)}${info.bytes ? ` · ${size(info.bytes)}` : ''}` : 'Envoyée sur ton compte Pulse à la fin de chaque partie.'}</p>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn-ghost small" disabled={!!busy} onClick={() => go('backup', 'Sauvegarde envoyée ✓')}>{busy === 'backup' ? 'Envoi…' : 'Sauvegarder maintenant'}</button>
+        <button className="btn-ghost small" disabled={!!busy || !(info && info.at)} onClick={() => go('restore', 'Sauvegarde remise en place ✓')}>{busy === 'restore' ? 'Récupération…' : 'Récupérer la sauvegarde'}</button>
+      </div>
+      {msg && <p className="fine">{msg}</p>}
     </motion.section>
   );
 }

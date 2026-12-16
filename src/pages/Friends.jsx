@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { api } from '../api.js';
+import { pulseFriends, pulseFriendAdd, pulseFriendRespond } from '../cloud.js';
 import { playtime } from '../format.js';
 import { hashHue } from '../format.js';
 
@@ -32,6 +33,7 @@ export function Friends({ friends, error, games, onPlay, onInstall, openGame, on
       <div className="f-layout">
         <div className="f-list">
           <FriendRequests />
+          <PulseFriends />
           {groups.map(([s, list]) => (
             <section key={s}>
               <span className="g-label">{STATE[s]} · {list.length}</span>
@@ -49,6 +51,46 @@ export function Friends({ friends, error, games, onPlay, onInstall, openGame, on
         </AnimatePresence>
       </div>
     </div>
+  );
+}
+
+// Amis Pulse : ceux qui ont Pulse, quel que soit leur launcher, avec ce à quoi ils jouent.
+function PulseFriends() {
+  const [list, setList] = useState(null);
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState(null);
+  const load = () => pulseFriends().then(setList).catch(() => setList([]));
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
+  const add = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await pulseFriendAdd(name.trim());
+      setMsg({ sent: 'Demande envoyée ✓', accepted: 'Vous êtes amis ✓', not_found: 'Aucun joueur Pulse avec ce pseudo.', self: "C'est toi !", auth: 'Connecte-toi à ton compte Pulse.' }[r] || r);
+      if (r === 'sent' || r === 'accepted') setName('');
+      load();
+    } catch { setMsg('Connecte-toi à ton compte Pulse pour ajouter des amis.'); }
+  };
+  const respond = (id, ok) => pulseFriendRespond(id, ok).then(load).catch(() => {});
+  const fresh = (f) => f.seen && Date.now() - new Date(f.seen).getTime() < 3 * 60e3;
+  const state = (f) => (fresh(f) ? (f.game ? 'ingame' : 'online') : 'offline');
+  const friends = (list || []).filter((f) => f.status === 'accepted').sort((a, b) => ['ingame', 'online', 'offline'].indexOf(state(a)) - ['ingame', 'online', 'offline'].indexOf(state(b)));
+  const incoming = (list || []).filter((f) => f.status === 'pending' && f.incoming);
+  return (
+    <section>
+      <span className="g-label">Amis Pulse · {friends.filter((f) => state(f) !== 'offline').length} en ligne</span>
+      <form className="row" style={{ gap: 8 }} onSubmit={add}>
+        <input className="input" style={{ flex: 1 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Pseudo Pulse d'un ami" aria-label="Ajouter un ami Pulse" spellCheck={false} />
+        <button className="btn-ghost small" disabled={!name.trim()}>Ajouter</button>
+      </form>
+      {msg && <p className="muted" style={{ fontSize: 12 }}>{msg}</p>}
+      {incoming.map((f) => (
+        <div key={f.id} className="f-row"><FriendAvatar f={{ name: f.username, state: 'offline' }} /><div><b>{f.username}</b><small>Veut être ton ami sur Pulse</small></div>
+          <span className="row" style={{ marginLeft: 'auto', gap: 6 }}><button className="btn-ghost small" onClick={() => respond(f.id, true)}>Accepter</button><button className="btn-ghost small" onClick={() => respond(f.id, false)}>Refuser</button></span></div>
+      ))}
+      {friends.map((f) => (
+        <div key={f.id} className="f-row"><FriendAvatar f={{ name: f.username, state: state(f) }} /><div><b>{f.username}</b><small className={state(f)}>{state(f) === 'ingame' ? f.game : STATE[state(f)]}</small></div></div>
+      ))}
+    </section>
   );
 }
 
@@ -72,7 +114,7 @@ function FriendRequests() {
     <section>
       <span className="g-label">Ajouter un ami</span>
       <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (add.trim()) act('add', add.trim(), 'Demande envoyée ✓'); }}>
-        <input className="input" style={{ flex: 1 }} value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Lien du profil, code ami ou pseudo Steam" aria-label="Ajouter un ami Steam" spellCheck={false} />
+        <input className="input" style={{ flex: 1 }} value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Lien, code ami ou pseudo Steam" aria-label="Ajouter un ami Steam" spellCheck={false} />
         <button className="btn-ghost small" disabled={!!busy || !add.trim()}>Ajouter</button>
       </form>
       {msg && <p className="muted" style={{ fontSize: 12 }}>{msg}</p>}
@@ -96,7 +138,7 @@ function FriendPanel({ f, games, onPlay, onInstall, openGame }) {
         <div><h2>{f.name}</h2><small className={f.state}>{f.state === 'ingame' && f.game ? `Joue à ${f.game}` : STATE[f.state]}</small></div>
       </div>
       <div className="row">
-        <button className="btn-play small-play" onClick={() => api.steamOpen(`steam://friends/message/${f.steamId}`)}><Icon name="chat" size={16} />Inviter / discuter</button>
+        <button className="btn-play small-play" onClick={() => api.steamChat()}><Icon name="chat" size={16} />Inviter / discuter</button>
         {f.state === 'ingame' && <button className="btn-ghost" onClick={() => api.steamOpen(`steam://friends/joingame/${f.steamId}`)}><Icon name="join" size={16} />Rejoindre sa partie</button>}
         <button className="btn-ghost" onClick={() => api.steamOpen(`steam://url/SteamIDPage/${f.steamId}`)}>Profil</button>
       </div>

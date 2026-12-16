@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion';
 import { api, isDemo } from './api.js';
-import { supabase, loadProfile, pullLibrary, pushLibrary } from './cloud.js';
+import { supabase, loadProfile, pullLibrary, pushLibrary, cloudArgs, setPresence } from './cloud.js';
 import { accentFor } from './accent.js';
 import { simpleError } from './errors.js';
 import { Backdrop } from './ui/Backdrop.jsx';
@@ -105,7 +105,12 @@ export default function App() {
           flashRef.current(msg);
         }
         if (st === 'running') setFailures((f) => ({ ...f, [key]: null }));
+        const g = gamesRef.current.find((x) => x.key === key);
+        if (st === 'running' && g) setPresence({ title: g.title, key }).catch(() => {});
+        if (st === 'idle') setPresence(null).catch(() => {});
       }),
+      // Partie terminée : sauvegarde envoyée sur le compte Pulse.
+      api.onSavesAuto((key) => { cloudArgs().then((c) => c && api.gameSaves(key, 'backup', c)).catch(() => {}); }),
       api.onSession(() => { setTimeout(() => syncRef.current && syncRef.current(), 800); }),
       api.onProgress((key, pr) => setProgress((s) => {
         // Vitesse calculée sur les octets reçus entre deux mises à jour.
@@ -131,6 +136,13 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s || null));
     return () => data.subscription.unsubscribe();
   }, []);
+  // Présence pour les amis Pulse : rafraîchie chaque minute.
+  useEffect(() => {
+    if (!session) return;
+    setPresence().catch(() => {});
+    const beat = setInterval(() => setPresence().catch(() => {}), 60000);
+    return () => clearInterval(beat);
+  }, [session && session.user.id]);
 
   const sync = useCallback(async () => {
     if (!session) return;

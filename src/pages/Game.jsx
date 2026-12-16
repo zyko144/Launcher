@@ -4,7 +4,7 @@ import { HeroTitle } from './Home.jsx';
 import { Icon } from '../ui/Icons.jsx';
 import { PlayButton } from '../ui/Chrome.jsx';
 import { Variants } from '../ui/Variants.jsx';
-import { GameClips, GameAchievements } from '../ui/GameExtras.jsx';
+import { GameClips, GameAchievements, GameSaves } from '../ui/GameExtras.jsx';
 import { platformName, playtime, relative, size } from '../format.js';
 import { api } from '../api.js';
 
@@ -219,6 +219,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
 
           <GameClips game={game} />
           <GameAchievements game={game} />
+          <GameSaves game={game} />
 
           {wallpapers.length > 0 && (
             <motion.section className="g-wp" {...reveal(0.05)}>

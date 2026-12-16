@@ -232,6 +232,8 @@ impl Runner {
     }
 
     /// Le jeu tourne quand un programme de son dossier est ouvert ; le temps est compté jusqu'à sa fermeture.
+    pub fn any_running(&self) -> bool { !self.sessions.lock().unwrap().is_empty() }
+
     pub fn track(self: &Arc<Self>, g: Game) {
         let me = self.clone();
         let Some(dir) = g.install_dir.clone() else {

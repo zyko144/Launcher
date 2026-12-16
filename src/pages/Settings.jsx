@@ -231,11 +231,26 @@ function Images() {
 function PlaySettings() {
   const [s, setS] = useState(null);
   const [id, setId] = useState('');
+  const [cmd, setCmd] = useState('');
+  const loginCmd = async () => { setCmd('…'); try { const ok = await api.steamcmdLogin(); setCmd(ok ? '' : 'Connexion non terminée.'); setS(await api.getSettings()); } catch (e) { setCmd(String(e)); } };
   useEffect(() => { api.getSettings().then((x) => { setS(x); setId(x.discordAppId || ''); }); }, []);
   const set = async (patch) => setS(await api.setSettings(patch));
   if (!s) return <Panel><div className="g-skel"><span className="shimmer" /></div></Panel>;
   return (
     <>
+      <Panel i={0}>
+        <div className="row-between"><div><h2>Lancer Pulse au démarrage du PC</h2><p>Pulse s'ouvre tout seul (réduit) quand tu allumes ton PC.</p></div>
+          <button className={`switch ${s.autostart ? 'on' : ''}`} role="switch" aria-checked={s.autostart} onClick={() => set({ autostart: !s.autostart })}><i /></button></div>
+      </Panel>
+      <Panel i={0}>
+        <div className="row-between"><div><h2>Pulse au premier plan</h2><p>Steam et Epic ne se lancent plus au démarrage. Le launcher Epic est fermé s'il s'ouvre ; Steam reste caché en arrière-plan (ses jeux en ont besoin pour se lancer).</p></div>
+          <button className={`switch ${s.forceFront ? 'on' : ''}`} role="switch" aria-checked={s.forceFront} onClick={() => set({ forceFront: !s.forceFront })}><i /></button></div>
+      </Panel>
+      <Panel i={0}>
+        <div className="row-between"><div><h2>Téléchargeur Steam de Pulse</h2><p>Installe et met à jour tes jeux Steam sans le client Steam (outil officiel SteamCMD de Valve). Connecte-toi une fois : une fenêtre s'ouvre, tape toi-même ton mot de passe et ton code Steam Guard.</p></div>
+          {s.steamcmd ? <span className="muted">Connecté ✓</span> : <button className="btn-play small-play" disabled={cmd === '…'} onClick={loginCmd}>{cmd === '…' ? 'Connexion…' : `Connecter${s.steamcmdAccount ? ` ${s.steamcmdAccount}` : ''}`}</button>}</div>
+        {cmd && cmd !== '…' && <p className="fine">{cmd}</p>}
+      </Panel>
       <Panel i={0}>
         <div className="row-between"><div><h2>Mode jeu</h2><p>Au lancement d'un jeu : Windows passe en performances maximales et le jeu devient prioritaire. Tout revient comme avant quand tu quittes.</p></div>
           <button className={`switch ${s.gameMode ? 'on' : ''}`} role="switch" aria-checked={s.gameMode} onClick={() => set({ gameMode: !s.gameMode })}><i /></button></div>

@@ -53,3 +53,33 @@ export async function signUpNoMail(email, password, username) {
   const msg = { exists: 'exists', email: "Cette adresse mail n'est pas valide.", password: 'Le mot de passe doit faire au moins 6 caractères.', username: 'Choisis un pseudo (2 caractères minimum).' }[code] || "L'inscription n'a pas marché, réessaie.";
   throw new Error(msg);
 }
+
+// Session pour les sauvegardes en ligne (envoyées par l'appli sur le stockage du compte).
+export async function cloudArgs() {
+  const { data } = await supabase.auth.getSession();
+  const s = data.session;
+  return s ? { url: URL, key: KEY, token: s.access_token, uid: s.user.id } : null;
+}
+
+// Amis Pulse : présence (« joue à … »), demandes par pseudo.
+let playing = null;
+export async function setPresence(game) {
+  if (game !== undefined) playing = game;
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) return;
+  await supabase.from('pulse_presence').upsert({ user_id: data.session.user.id, game: playing ? playing.title : null, game_key: playing ? playing.key : null, updated_at: new Date().toISOString() });
+}
+export async function pulseFriends() {
+  const { data, error } = await supabase.rpc('pulse_friends_list');
+  if (error) throw error;
+  return data || [];
+}
+export async function pulseFriendAdd(name) {
+  const { data, error } = await supabase.rpc('pulse_friend_add', { name });
+  if (error) throw error;
+  return data;
+}
+export async function pulseFriendRespond(other, accept) {
+  const { error } = await supabase.rpc('pulse_friend_respond', { other, accept });
+  if (error) throw error;
+}

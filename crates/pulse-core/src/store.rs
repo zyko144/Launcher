@@ -14,7 +14,13 @@ pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, 
     /// Statut Discord « Joue à … » : identifiant de l'application Discord « Pulse ».
     pub discord_app_id: String,
     /// Statut Discord affiché (activé si absent).
-    pub discord_status: Option<bool> }
+    pub discord_status: Option<bool>,
+    /// Pulse au démarrage de Windows (activé si absent).
+    pub autostart: Option<bool>,
+    /// Steam et Epic tenus en arrière-plan : Pulse reste au premier plan (activé si absent).
+    pub force_front: Option<bool>,
+    /// Compte connecté au téléchargeur Steam (SteamCMD), vide sinon.
+    pub steamcmd_account: String }
 
 impl Settings {
     pub fn all_keys(&self) -> Vec<String> {
@@ -59,6 +65,8 @@ pub struct StoreData {
     pub epic_pending: BTreeMap<String, String>,
     /// Prérequis Epic déjà installés (Easy Anti-Cheat…).
     pub epic_prereqs: std::collections::BTreeSet<String>,
+    /// Jeux de la liste de souhaits pas encore sortis (pour prévenir à leur sortie).
+    pub wish_coming: Vec<String>,
     /// Boutique choisie pour lancer un jeu présent sur plusieurs boutiques : titre réduit → clé du jeu.
     pub preferred: BTreeMap<String, String>,
 }

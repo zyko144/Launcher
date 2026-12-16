@@ -1,4 +1,4 @@
-const mockSettings = { steamGridDbKey: '', version: 'aperçu', gameMode: true, discordStatus: true, discordAppId: '' };
+const mockSettings = { steamGridDbKey: '', version: 'aperçu', gameMode: true, discordStatus: true, discordAppId: '', autostart: true, forceFront: true, steamcmd: false, steamcmdAccount: 'ath' };
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 // Pont vers Electron (window.pulse). Dans un navigateur : données d'exemple.
@@ -87,6 +87,10 @@ const web = {
   ], error: null }),
   friendCommon: async () => ({ games: [{ appId: '252950', name: 'Rocket League', minutes: 52000 }, { appId: '3527290', name: 'PEAK', minutes: 900 }], error: null }),
   steamOpen: async () => true,
+  steamChat: async () => true,
+  steamcmdLogin: async () => true,
+  gameSaves: async (key, action) => (action === 'info' ? { at: new Date(Date.now() - 3600e3).toISOString(), bytes: 2.4e6 } : { ok: true }),
+  onSavesAuto: () => () => {},
   friendAction: async (action) => (action === 'list' ? { requests: [{ steamId: '7', name: 'Yanis', avatar: null, incoming: true }] } : { ok: true }),
   verify: async () => true,
   gameClips: async () => (SHOWCASE ? { clips: [] } : { installed: true, clips: [1, 2, 3, 4].map((i) => ({ path: `C:/clips/${i}.mp4`, name: `Rocket League ${i}`, at: Date.now() - i * 3600e3, size: 42e6, thumb: null })) }),
@@ -164,6 +168,10 @@ function tauriApi() {
     friends: () => call('friends_list'),
     friendCommon: (steamId) => call('friend_common', { steamId }),
     steamOpen: (uri) => call('steam_open', { uri }),
+    steamChat: () => call('steam_chat'),
+    steamcmdLogin: () => call('steamcmd_login'),
+    gameSaves: (key, action, cloud) => call('game_saves', { key, action, cloud }),
+    onSavesAuto: on('saves:auto', (p) => [p.key]),
     friendAction: (action, target, interactive = true) => call('steam_friend_action', { action, target: target || null, interactive }),
     storeGetFree: (appId, title) => call('store_get_free', { appId: String(appId), title }),
     diskStatus: () => call('disk_status'),
