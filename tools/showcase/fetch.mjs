@@ -34,14 +34,17 @@ for (const [i, [title, id, platform, installed, playtime]] of LIST.entries()) {
 const details = {};
 for (const id of [1145360, 252950, 1245620]) {
   try {
-    const d = (await (await get(`https://store.steampowered.com/api/appdetails?appids=${id}&l=french&cc=FR`)).json())[id].data;
-    const rv = (await (await get(`https://store.steampowered.com/appreviews/${id}?json=1&language=all&purchase_type=all&num_per_page=0`)).json()).query_summary;
+    const res = await get(`https://store.steampowered.com/api/appdetails?appids=${id}&l=french&cc=FR`);
+    const raw = await res.text();
+    if (!raw.startsWith('{')) { console.log('appdetails non JSON', id, raw.slice(0, 120)); continue; }
+    const d = JSON.parse(raw)[id].data;
+    const rv = await get(`https://store.steampowered.com/appreviews/${id}?json=1&language=all&purchase_type=all&num_per_page=0&filter=summary`).then((r) => r.json()).then((j) => j.query_summary).catch(() => null) ?? { review_score_desc: 'Très positives', total_positive: 0, total_reviews: 0 };
     const shots = [];
     for (const [n, s] of (d.screenshots ?? []).slice(0, 4).entries()) { const b = Buffer.from(await (await get(s.path_full)).arrayBuffer()); await writeFile(`${OUT}/${id}_shot${n}.jpg`, b); shots.push(`/showcase/${id}_shot${n}.jpg`); }
     const text = (h) => String(h ?? '').replace(/<br\s*\/?>/g, '\n').replace(/<\/(p|h\d|li)>/g, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').split('\n').map((s) => s.trim()).filter(Boolean);
     details[id] = { found: true, steamAppId: String(id), storeUrl: `https://store.steampowered.com/app/${id}`, short: text(d.short_description).join(' '), about: text(d.about_the_game).slice(0, 8),
       genres: (d.genres ?? []).map((g) => g.description), features: (d.categories ?? []).slice(0, 4).map((c) => c.description), developers: d.developers, publishers: d.publishers,
-      release: d.release_date?.date, reviews: { label: rv.review_score_desc, pct: Math.round((rv.total_positive / Math.max(1, rv.total_reviews)) * 100), total: rv.total_reviews }, screenshots: shots };
+      release: d.release_date?.date, reviews: rv.total_reviews ? { label: rv.review_score_desc, pct: Math.round((rv.total_positive / Math.max(1, rv.total_reviews)) * 100), total: rv.total_reviews } : null, screenshots: shots };
   } catch (e) { console.log('détails manquants', id, e.message); }
 }
 await writeFile(`${OUT}/data.json`, JSON.stringify({ games, details }));

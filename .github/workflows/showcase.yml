@@ -13,7 +13,10 @@ jobs:
         with: { node-version: '22', cache: npm }
       - run: npm ci && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium && sudo apt-get install -y xvfb ffmpeg fonts-noto-color-emoji
       - run: node tools/showcase/fetch.mjs
-      - run: npx vite build --mode web && (npx vite preview --port 4173 --strictPort &) && sleep 4
-      - run: xvfb-run -a -s "-screen 0 1920x1080x24" bash -c 'node tools/showcase/film.mjs'
+      - run: npx vite build --mode web
+      - run: |
+          npx vite preview --port 4173 --strictPort &
+          npx -y wait-on http://localhost:4173 -t 30000
+          xvfb-run -a -s "-screen 0 1920x1080x24" node tools/showcase/film.mjs
       - uses: actions/upload-artifact@v4
         with: { name: film, path: "film.mp4\nevents.json", retention-days: 7 }
