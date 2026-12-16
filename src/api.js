@@ -45,7 +45,7 @@ const web = {
   setWallpaper: async () => true,
   details: async (key) => {
     const g = mock && mock.games.find((x) => x.key === key);
-    if (SHOWCASE && g && showcaseData.details[g.steamId]) return showcaseData.details[g.steamId];
+    if (SHOWCASE) return (g && showcaseData.details[g.steamId]) || { found: false };
     return {
       found: true, steamAppId: '0', storeUrl: 'https://store.steampowered.com',
       short: `${g ? g.title : 'Ce jeu'} t'emmène dans une aventure en coopération où chaque partie est différente. (Texte d'exemple : dans l'appli, la vraie description vient du magasin Steam.)`,
