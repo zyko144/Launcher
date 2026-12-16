@@ -131,7 +131,9 @@ async fn game_install(p: S<'_>, key: String, library: Option<String>) -> Result<
             tokio::spawn(async move {
                 let folder = steam::folder_name(g.title.as_deref().unwrap_or("Game"));
                 if let Err(e) = more::steamcmd_install(&p2, &g.key, &g.store_id, &lib, &folder, false).await {
-                    if e != "login" { let _ = steam_client_install(&p2, g, lib, steam_dir).await; }
+                    if e != "login" && e != "cancelled" {
+                        if let Err(m) = steam_client_install(&p2, g.clone(), lib, steam_dir).await { let _ = p2.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": m } })); }
+                    }
                 }
             });
             return Ok(true);
@@ -253,7 +255,7 @@ fn download_pause(p: S<'_>, key: Option<String>, on: bool) -> bool {
             return true;
         }
     }
-    let ok = pulse_core::launcher::set_suspended("steam.exe", on);
+    let ok = pulse_core::launcher::set_suspended(if more::steamcmd_busy() { "steamcmd.exe" } else { "steam.exe" }, on);
     *p.paused.lock().unwrap() = on && ok;
     ok
 }
@@ -272,6 +274,13 @@ async fn download_cancel(p: S<'_>, key: String) -> Result<bool, String> {
         return Ok(true);
     }
     *p.paused.lock().unwrap() = false;
+    if more::steamcmd_busy() {
+        // Téléchargement par SteamCMD : arrêté, dossier nettoyé par steamcmd_install.
+        pulse_core::launcher::set_suspended("steamcmd.exe", false);
+        p.cancelled.lock().unwrap().insert(key.clone());
+        more::steamcmd_stop();
+        return Ok(true);
+    }
     let sp = p.library.steam_path.lock().unwrap().clone();
     let Some(sp) = sp else { return Ok(false) };
     p.cancelled.lock().unwrap().insert(key.clone());
@@ -295,7 +304,12 @@ async fn game_verify(p: S<'_>, key: String) -> Result<bool, String> {
             let folder = dir.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
             let lib = dir.parent().and_then(|c| c.parent()).and_then(|s| s.parent()).map(PathBuf::from).ok_or("Dossier du jeu introuvable.")?;
             let p2 = p.inner().clone();
-            tokio::spawn(async move { let _ = more::steamcmd_install(&p2, &g.key, &g.store_id, &lib, &folder, true).await; });
+            tokio::spawn(async move {
+                match more::steamcmd_install(&p2, &g.key, &g.store_id, &lib, &folder, true).await {
+                    Err(e) if e != "login" && e != "cancelled" => { let _ = p2.app.emit("game:progress", json!({ "key": g.key, "progress": null })); let _ = open::that_detached(format!("steam://validate/{}", g.store_id)); }
+                    _ => {}
+                }
+            });
             Ok(true)
         }
         "steam" => { let _ = open::that_detached(format!("steam://validate/{}", g.store_id)); Ok(true) }
@@ -1333,8 +1347,13 @@ pub fn run() {
                 // Steam et Epic gardés en arrière-plan.
                 let p = pulse.clone();
                 tauri::async_runtime::spawn(async move {
+                    let mut n = 0u32;
                     loop {
-                        if p.store.lock().unwrap().data.settings.force_front.unwrap_or(true) { let _ = tokio::task::spawn_blocking(more::keep_front).await; }
+                        let s = p.store.lock().unwrap().data.settings.clone();
+                        if s.force_front.unwrap_or(true) { let _ = tokio::task::spawn_blocking(more::keep_front).await; }
+                        // Steam se remet dans le démarrage de Windows à chaque lancement : retiré de nouveau.
+                        if n % 20 == 0 { more::apply_startup(s.autostart.unwrap_or(true), s.force_front.unwrap_or(true)); }
+                        n = n.wrapping_add(1);
                         tokio::time::sleep(Duration::from_secs(3)).await;
                     }
                 });
