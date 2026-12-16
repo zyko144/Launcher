@@ -19,10 +19,10 @@ const TABS = [
 ];
 
 export function Settings(props) {
-  const [tab, setTab] = useState('stores');
+  const [tab, setTab] = useState(props.tab || 'stores');
   return (
     <div className="page-scroll">
-      <div className="lib-head"><h1>Réglages</h1></div>
+      <div className="lib-head"><h1>Réglages</h1>{props.onGuide && <button className="btn-ghost small" style={{ marginLeft: 'auto' }} onClick={props.onGuide}><Icon name="info" size={14} />Guide de démarrage</button>}</div>
       <LayoutGroup id="settings-tabs">
         <div className="tabs" role="tablist">
           {TABS.map((t) => (
@@ -232,7 +232,7 @@ function PlaySettings() {
   const [s, setS] = useState(null);
   const [id, setId] = useState('');
   const [cmd, setCmd] = useState('');
-  const loginCmd = async () => { setCmd('…'); try { const ok = await api.steamcmdLogin(); setCmd(ok ? '' : 'Connexion non terminée.'); setS(await api.getSettings()); } catch (e) { setCmd(String(e)); } };
+  const loginCmd = async (name) => { setCmd(name); try { const ok = await api.steamcmdLogin(name); setCmd(ok ? '' : 'Connexion non terminée : réessaie.'); setS(await api.getSettings()); } catch (e) { setCmd(String(e)); } };
   useEffect(() => { api.getSettings().then((x) => { setS(x); setId(x.discordAppId || ''); }); }, []);
   const set = async (patch) => setS(await api.setSettings(patch));
   if (!s) return <Panel><div className="g-skel"><span className="shimmer" /></div></Panel>;
@@ -247,9 +247,22 @@ function PlaySettings() {
           <button className={`switch ${s.forceFront ? 'on' : ''}`} role="switch" aria-checked={s.forceFront} onClick={() => set({ forceFront: !s.forceFront })}><i /></button></div>
       </Panel>
       <Panel i={0}>
-        <div className="row-between"><div><h2>Téléchargeur Steam de Pulse</h2><p>Installe et met à jour tes jeux Steam sans le client Steam (outil officiel SteamCMD de Valve). Connecte-toi une fois : une fenêtre s'ouvre, tape toi-même ton mot de passe et ton code Steam Guard.</p></div>
-          {s.steamcmd ? <span className="muted">Connecté ✓</span> : <button className="btn-play small-play" disabled={cmd === '…'} onClick={loginCmd}>{cmd === '…' ? 'Connexion…' : `Connecter${s.steamcmdAccount ? ` ${s.steamcmdAccount}` : ''}`}</button>}</div>
-        {cmd && cmd !== '…' && <p className="fine">{cmd}</p>}
+        <h2>Téléchargeur Steam de Pulse</h2>
+        <p>Installe et met à jour tes jeux Steam sans le client Steam (outil officiel SteamCMD de Valve). Connecte chaque compte une fois : une fenêtre s'ouvre, tape toi-même ton mot de passe et ton code Steam Guard. Pulse ne voit jamais ton mot de passe.</p>
+        {(s.steamcmdAccounts || []).length === 0 && <p className="fine">Aucun compte Steam trouvé sur ce PC : connecte-toi une fois dans Steam.</p>}
+        {(s.steamcmdAccounts || []).map((a) => (
+          <div key={a.name} className="row-between" style={{ marginTop: 10 }}>
+            <span><b>{a.persona}</b> <small className="muted">({a.name})</small></span>
+            {a.ready ? <span className="muted">Connecté ✓</span> : <button className="btn-play small-play" disabled={cmd === a.name} onClick={() => loginCmd(a.name)}>{cmd === a.name ? 'Connexion…' : 'Connecter'}</button>}
+          </div>
+        ))}
+        {cmd && !(s.steamcmdAccounts || []).some((a) => a.name === cmd) && <p className="fine">{cmd}</p>}
+      </Panel>
+      <Panel i={0}>
+        <div className="row-between"><div><h2>Vitesse de téléchargement</h2><p>Limite les téléchargements de Pulse (Steam et Epic) pour garder du débit pour le reste.</p></div>
+          <select className="input" style={{ width: 160 }} value={s.dlLimit || 0} onChange={(e) => set({ dlLimit: Number(e.target.value) })} aria-label="Vitesse maximale">
+            {[0, 2, 5, 10, 20, 50].map((v) => <option key={v} value={v}>{v ? `${v} Mo/s max` : 'Sans limite'}</option>)}
+          </select></div>
       </Panel>
       <Panel i={0}>
         <div className="row-between"><div><h2>Mode jeu</h2><p>Au lancement d'un jeu : Windows passe en performances maximales et le jeu devient prioritaire. Tout revient comme avant quand tu quittes.</p></div>

@@ -31,8 +31,9 @@ export function Downloads({ items, onPause, onCancel, onOpen }) {
               <div key={game.key} className="dl-item">
                 <button className="dl-thumb" onClick={() => { setOpen(false); onOpen(game); }} aria-label={game.title}><GameArt game={game} kind="cover" fontSize={7} /></button>
                 <div className="dl-body">
-                  <b>{game.title}</b>
+                  <b>{game.title}{progress.update && <small className="muted"> · mise à jour</small>}</b>
                   <DownloadBar progress={progress} />
+                  {progress.note && <small className="muted">{progress.note}</small>}
                 </div>
                 <div className="dl-ctl"><DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} /></div>
               </div>

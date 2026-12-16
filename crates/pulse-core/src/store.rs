@@ -19,8 +19,10 @@ pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, 
     pub autostart: Option<bool>,
     /// Steam et Epic tenus en arrière-plan : Pulse reste au premier plan (activé si absent).
     pub force_front: Option<bool>,
-    /// Compte connecté au téléchargeur Steam (SteamCMD), vide sinon.
-    pub steamcmd_account: String }
+    /// Comptes Steam connectés au téléchargeur Steam (SteamCMD).
+    pub steamcmd_accounts: Vec<String>,
+    /// Vitesse de téléchargement maximale en Mo/s (0 = sans limite).
+    pub dl_limit: u32 }
 
 impl Settings {
     pub fn all_keys(&self) -> Vec<String> {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion';
 import { api, isDemo } from './api.js';
 import { supabase, loadProfile, pullLibrary, pushLibrary, cloudArgs, setPresence } from './cloud.js';
@@ -11,12 +11,15 @@ import { Palette } from './ui/Palette.jsx';
 import { InstallDialog } from './ui/InstallDialog.jsx';
 import { Downloads } from './ui/Downloads.jsx';
 import { SteamSetup } from './ui/SteamSetup.jsx';
+import { Guide } from './ui/Guide.jsx';
 import { Feed } from './pages/Feed.jsx';
 import { Game } from './pages/Game.jsx';
-import { Settings } from './pages/Settings.jsx';
-import { Store } from './pages/Store.jsx';
-import { StoreGame } from './pages/StoreGame.jsx';
-import { Friends } from './pages/Friends.jsx';
+// Pages chargées après le premier affichage (démarrage plus rapide), puis préchargées.
+setTimeout(() => { import('./pages/Settings.jsx'); import('./pages/Store.jsx'); import('./pages/StoreGame.jsx'); import('./pages/Friends.jsx'); }, 2500);
+const Settings = lazy(() => import('./pages/Settings.jsx').then((m) => ({ default: m.Settings })));
+const Store = lazy(() => import('./pages/Store.jsx').then((m) => ({ default: m.Store })));
+const StoreGame = lazy(() => import('./pages/StoreGame.jsx').then((m) => ({ default: m.StoreGame })));
+const Friends = lazy(() => import('./pages/Friends.jsx').then((m) => ({ default: m.Friends })));
 import { Login } from './pages/Login.jsx';
 
 const ease = [0.22, 1, 0.36, 1];
@@ -60,6 +63,9 @@ export default function App() {
   }, []);
   const dlRoom = useRef({});
   const [steamSetup, setSteamSetup] = useState(false);
+  const [guide, setGuide] = useState(() => { try { return !localStorage.getItem('pulse-guide-seen'); } catch { return false; } });
+  const [settingsTab, setSettingsTab] = useState('stores');
+  const closeGuide = () => { try { localStorage.setItem('pulse-guide-seen', '1'); } catch {} setGuide(false); };
   const askSteam = () => { try { if (localStorage.getItem('pulse-steam-asked')) return; localStorage.setItem('pulse-steam-asked', '1'); } catch {} setSteamSetup(true); };
   const [update, setUpdate] = useState(null);
   const [updating, setUpdating] = useState(false);
@@ -112,7 +118,10 @@ export default function App() {
       // Partie terminée : sauvegarde envoyée sur le compte Pulse.
       api.onSavesAuto((key) => { cloudArgs().then((c) => c && api.gameSaves(key, 'backup', c)).catch(() => {}); }),
       api.onSession(() => { setTimeout(() => syncRef.current && syncRef.current(), 800); }),
-      api.onProgress((key, pr) => setProgress((s) => {
+      api.onProgress((key, pr) => {
+        // Jeu tout juste installé : sa sauvegarde en ligne est remise en place.
+        if (pr && pr.done && pr.fresh) cloudArgs().then((c) => c && api.gameSaves(key, 'info', c).then((i) => i && i.at && api.gameSaves(key, 'restore', c).then(() => flashRef.current('Ta sauvegarde en ligne a été récupérée ✓')))).catch(() => {});
+        setProgress((s) => {
         // Vitesse calculée sur les octets reçus entre deux mises à jour.
         const prev = s[key];
         const now = Date.now();
@@ -124,7 +133,7 @@ export default function App() {
           setFailures((f) => ({ ...f, [key]: 'Plus assez de place sur le disque.' }));
         }
         return { ...s, [key]: pr ? { ...pr, t: now, speed } : null };
-      })),
+      }); }),
     ];
     return () => offs.forEach((o) => o && o());
   }, []);
@@ -331,10 +340,12 @@ export default function App() {
               libraryProps={{ games, platforms: lib.platforms, onOpen: openGame, onPlay: play, setFocusPreview: (g) => setPreviewKey(g.key), filter, setFilter, progress }} />
           )}
           {page === 'game' && <Game game={current} state={states[gameKey]} progress={progress[gameKey]} failure={failures[gameKey]} onBuy={buy} onPause={pauseDl} onCancel={cancelDl} onPrefer={prefer} onPlay={play} onInstall={install} onFavorite={favorite} onVerify={verifyGame} onUninstall={uninstallGame} back={() => setPage(section === 'library' ? 'library' : 'home')} dim={dim} />}
+          <Suspense fallback={null}>
           {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
           {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} onStarted={(it) => flash(`${it.name} ajouté à ton compte, téléchargement lancé`)} onError={(m) => flash(simpleError(m))} />}
           {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}
-          {page === 'settings' && <Settings update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
+          {page === 'settings' && <Settings key={settingsTab} tab={settingsTab} onGuide={() => setGuide(true)} update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
+          </Suspense>
         </motion.main>
       </AnimatePresence>
 
@@ -343,6 +354,7 @@ export default function App() {
       </AnimatePresence>
       <AnimatePresence>
         {steamSetup && !loginOpen && <SteamSetup key="steam-setup" onDone={() => setSteamSetup(false)} />}
+        {guide && !steamSetup && !loginOpen && ((!isDemo && !lib.demo) || location.search.includes('guide')) && <Guide key="guide" signedIn={!!session} onLogin={() => setShowLogin(true)} onSteam={() => setSteamSetup(true)} onSettings={(t) => { setSettingsTab(t); closeGuide(); go('settings'); }} onClose={closeGuide} />}
       </AnimatePresence>
       <AnimatePresence>
         {installFor && <InstallDialog key="install" game={installFor} onClose={() => setInstallFor(null)} onStart={startInstall} />}

@@ -1,4 +1,4 @@
-const mockSettings = { steamGridDbKey: '', version: 'aperçu', gameMode: true, discordStatus: true, discordAppId: '', autostart: true, forceFront: true, steamcmd: false, steamcmdAccount: 'ath' };
+const mockSettings = { steamGridDbKey: '', version: 'aperçu', gameMode: true, discordStatus: true, discordAppId: '', autostart: true, forceFront: true, dlLimit: 0, steamcmdAccounts: [{ name: 'ath', persona: 'Ath', ready: true }, { name: 'ath2', persona: 'Ath (2)', ready: false }] };
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 // Pont vers Electron (window.pulse). Dans un navigateur : données d'exemple.
@@ -89,6 +89,7 @@ const web = {
   steamOpen: async () => true,
   steamChat: async () => true,
   steamcmdLogin: async () => true,
+  gameSize: async () => 52e9,
   gameSaves: async (key, action) => (action === 'info' ? { at: new Date(Date.now() - 3600e3).toISOString(), bytes: 2.4e6 } : { ok: true }),
   onSavesAuto: () => () => {},
   friendAction: async (action) => (action === 'list' ? { requests: [{ steamId: '7', name: 'Yanis', avatar: null, incoming: true }] } : { ok: true }),
@@ -169,7 +170,8 @@ function tauriApi() {
     friendCommon: (steamId) => call('friend_common', { steamId }),
     steamOpen: (uri) => call('steam_open', { uri }),
     steamChat: () => call('steam_chat'),
-    steamcmdLogin: () => call('steamcmd_login'),
+    steamcmdLogin: (account) => call('steamcmd_login', { account }),
+    gameSize: (key) => call('game_size', { key }),
     gameSaves: (key, action, cloud) => call('game_saves', { key, action, cloud }),
     onSavesAuto: on('saves:auto', (p) => [p.key]),
     friendAction: (action, target, interactive = true) => call('steam_friend_action', { action, target: target || null, interactive }),

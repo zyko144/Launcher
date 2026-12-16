@@ -83,3 +83,18 @@ export async function pulseFriendRespond(other, accept) {
   const { error } = await supabase.rpc('pulse_friend_respond', { other, accept });
   if (error) throw error;
 }
+export async function pulseMessages(friendId) {
+  const { data: s } = await supabase.auth.getSession();
+  const me = s.session && s.session.user.id;
+  if (!me) return [];
+  const { data, error } = await supabase.from('pulse_messages').select('id,from_id,body,created_at')
+    .or(`and(from_id.eq.${me},to_id.eq.${friendId}),and(from_id.eq.${friendId},to_id.eq.${me})`).order('created_at', { ascending: false }).limit(100);
+  if (error) throw error;
+  await supabase.from('pulse_messages').update({ read: true }).eq('from_id', friendId).eq('to_id', me).eq('read', false);
+  return (data || []).reverse().map((m) => ({ ...m, mine: m.from_id === me }));
+}
+export async function pulseSend(friendId, body) {
+  const { data: s } = await supabase.auth.getSession();
+  const { error } = await supabase.from('pulse_messages').insert({ from_id: s.session.user.id, to_id: friendId, body: body.slice(0, 2000) });
+  if (error) throw error;
+}

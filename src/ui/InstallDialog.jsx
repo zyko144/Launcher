@@ -10,13 +10,18 @@ export function InstallDialog({ game, onClose, onStart }) {
   const [libs, setLibs] = useState(null);
   const [pick, setPick] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [need, setNeed] = useState(null);
   useEffect(() => {
     (api.installLocations ? api.installLocations(game.key) : api.steamLibraries()).then((l) => {
       setLibs(l || []);
-      const best = [...(l || [])].sort((a, b) => b.free - a.free)[0];
+      const best = [...(l || [])].sort((a, b) => b.free - a.free)[0];  // le plus libre d'abord
       setPick(best ? best.path : null);
     });
+    (api.gameSize ? api.gameSize(game.key) : Promise.resolve(0)).then((n) => setNeed(n || 0)).catch(() => setNeed(0));
   }, []);
+  // Place : la taille du jeu + 10 % de marge.
+  const fits = (l) => !need || l.free >= need * 1.1;
+  const chosen = (libs || []).find((x) => x.path === pick);
   const go = async () => { setBusy(true); try { const l = (libs || []).find((x) => x.path === pick); await onStart(game, pick, l ? l.free : null); onClose(); } finally { setBusy(false); } };
   return (
     <motion.div className="modal-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -29,7 +34,7 @@ export function InstallDialog({ game, onClose, onStart }) {
             <p>{game.platform === 'epic' ? 'Pulse télécharge le jeu lui-même, sans le launcher Epic. Tu suis la progression ici.' : 'Le téléchargement se fait en arrière-plan, sans ouvrir Steam. Tu suis la progression ici.'}</p>
           </div>
         </div>
-        <span className="g-label">Emplacement</span>
+        <span className="g-label">Emplacement{need ? ` · le jeu prend environ ${size(need)}` : ''}</span>
         <div className="libs">
           {!libs && <div className="lib-row"><span className="shimmer" /></div>}
           {libs && libs.length === 0 && <p className="warn">{game.platform === 'epic' ? 'Aucun disque trouvé.' : 'Aucune bibliothèque Steam trouvée sur ce PC.'}</p>}
@@ -41,7 +46,7 @@ export function InstallDialog({ game, onClose, onStart }) {
                 <div className="lib-info">
                   <b>{l.path}</b>
                   <span className="bar"><i style={{ width: `${Math.round(used * 100)}%` }} /></span>
-                  <small>{size(l.free) || '?'} libres sur {size(l.total) || '?'}</small>
+                  <small>{size(l.free) || '?'} libres sur {size(l.total) || '?'}{!fits(l) && <b className="warn"> · pas assez de place</b>}</small>
                 </div>
                 {pick === l.path && <span className="g-wp-check" style={{ position: 'static' }}><Icon name="check" size={14} stroke={2.6} /></span>}
               </button>
@@ -50,7 +55,7 @@ export function InstallDialog({ game, onClose, onStart }) {
         </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>Annuler</button>
-          <button className="btn-play" style={{ height: 48 }} disabled={busy || !libs || libs.length === 0} onClick={go}><Icon name="download" size={17} />{busy ? 'Préparation…' : 'Installer'}</button>
+          <button className="btn-play" style={{ height: 48 }} disabled={busy || !libs || libs.length === 0 || (chosen && !fits(chosen))} onClick={go}><Icon name="download" size={17} />{busy ? 'Préparation…' : 'Installer'}</button>
         </div>
       </motion.div>
     </motion.div>

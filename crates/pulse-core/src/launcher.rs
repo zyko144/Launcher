@@ -29,8 +29,26 @@ pub fn processes() -> System {
     s
 }
 
+/// Octets écrits sur le disque par certains programmes depuis la dernière mesure (≈ vitesse de téléchargement).
+pub struct IoMeter { sys: System }
+impl IoMeter {
+    pub fn new() -> Self { IoMeter { sys: System::new() } }
+    pub fn written(&mut self, images: &[&str]) -> u64 {
+        self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new().with_disk_usage());
+        self.sys.processes().values().filter(|p| { let n = p.name().to_string_lossy().to_lowercase(); images.iter().any(|i| n == *i) }).map(|p| p.disk_usage().written_bytes).sum()
+    }
+}
+impl Default for IoMeter { fn default() -> Self { Self::new() } }
+
+/// Liste des programmes ouverts, sans leur chemin (plus rapide).
+pub fn processes_light() -> System {
+    let mut s = System::new();
+    s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new());
+    s
+}
+
 pub fn is_running(image: &str) -> bool {
-    let s = processes();
+    let s = processes_light();
     let image = image.to_lowercase();
     s.processes().values().any(|p| p.name().to_string_lossy().to_lowercase() == image)
 }
