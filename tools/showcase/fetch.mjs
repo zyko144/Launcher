@@ -32,20 +32,47 @@ for (const [i, [title, id, platform, installed, playtime]] of LIST.entries()) {
 }
 // Descriptions et avis en français pour les jeux montrés de près
 const details = {};
-for (const id of [1145360, 252950, 1245620]) {
+const LIST_EXTRA = [];
+async function fillDetails(id) {
   try {
     const res = await get(`https://store.steampowered.com/api/appdetails?appids=${id}&l=french&cc=FR`);
     const raw = await res.text();
-    if (!raw.startsWith('{')) { console.log('appdetails non JSON', id, raw.slice(0, 120)); continue; }
+    if (!raw.startsWith('{')) { console.log('appdetails non JSON', id); return; }
     const d = JSON.parse(raw)[id].data;
-    const rv = await get(`https://store.steampowered.com/appreviews/${id}?json=1&language=all&purchase_type=all&num_per_page=0&filter=summary`).then((r) => r.json()).then((j) => j.query_summary).catch(() => null) ?? { review_score_desc: 'Très positives', total_positive: 0, total_reviews: 0 };
+    const rv = await get(`https://store.steampowered.com/appreviews/${id}?json=1&language=all&purchase_type=all&num_per_page=0&filter=summary`).then((r) => r.json()).then((j) => j.query_summary).catch(() => null) ?? { review_score_desc: '', total_positive: 0, total_reviews: 0 };
     const shots = [];
     for (const [n, s] of (d.screenshots ?? []).slice(0, 4).entries()) { const b = Buffer.from(await (await get(s.path_full)).arrayBuffer()); await writeFile(`${OUT}/${id}_shot${n}.jpg`, b); shots.push(`/showcase/${id}_shot${n}.jpg`); }
+    let header = null;
+    try { const b = Buffer.from(await (await get(d.header_image)).arrayBuffer()); await writeFile(`${OUT}/${id}_header.jpg`, b); header = `/showcase/${id}_header.jpg`; } catch { /* */ }
     const text = (h) => String(h ?? '').replace(/<br\s*\/?>/g, '\n').replace(/<\/(p|h\d|li)>/g, '\n').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').split('\n').map((s) => s.trim()).filter(Boolean);
-    details[id] = { found: true, steamAppId: String(id), storeUrl: `https://store.steampowered.com/app/${id}`, short: text(d.short_description).join(' '), about: text(d.about_the_game).slice(0, 8),
+    details[id] = { found: true, steamAppId: String(id), name: d.name, header, storeUrl: `https://store.steampowered.com/app/${id}`, short: text(d.short_description).join(' '), about: text(d.about_the_game).slice(0, 8),
       genres: (d.genres ?? []).map((g) => g.description), features: (d.categories ?? []).slice(0, 4).map((c) => c.description), developers: d.developers, publishers: d.publishers,
-      release: d.release_date?.date, reviews: rv.total_reviews ? { label: rv.review_score_desc, pct: Math.round((rv.total_positive / Math.max(1, rv.total_reviews)) * 100), total: rv.total_reviews } : null, screenshots: shots };
+      release: d.release_date?.date, comingSoon: !!d.release_date?.coming_soon, price: d.is_free ? 'Gratuit' : d.price_overview?.final_formatted ?? null,
+      reviews: rv.total_reviews ? { label: rv.review_score_desc, pct: Math.round((rv.total_positive / Math.max(1, rv.total_reviews)) * 100), total: rv.total_reviews } : null, screenshots: shots };
   } catch (e) { console.log('détails manquants', id, e.message); }
 }
-await writeFile(`${OUT}/data.json`, JSON.stringify({ games, details }));
+for (const id of [1145360, 252950, 1245620, 1086940]) await fillDetails(id);
+
+// Magasin : vrais rayons Steam (meilleures ventes, promos, à venir) avec leurs images.
+const store = [];
+try {
+  const fc = await (await get('https://store.steampowered.com/api/featuredcategories?cc=FR&l=french')).json();
+  const rows = [['Meilleures ventes', fc.top_sellers?.items], ['En promotion', fc.specials?.items], ['Les plus attendus', fc.coming_soon?.items], ['Nouveautés', fc.new_releases?.items]];
+  const seen = new Set();
+  for (const [label, list] of rows) {
+    const items = [];
+    for (const x of (list ?? []).filter((x) => x.id && !seen.has(x.id)).slice(0, 10)) {
+      seen.add(x.id);
+      try { const b = Buffer.from(await (await get(x.header_image ?? x.large_capsule_image)).arrayBuffer()); await writeFile(`${OUT}/s${x.id}.jpg`, b);
+        const c = x.final_price; items.push({ appId: String(x.id), name: x.name, image: `/showcase/s${x.id}.jpg`, price: c === 0 ? 'Gratuit' : c ? `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')} €` : null, discount: x.discount_percent || 0, release: label === 'Les plus attendus' ? 'Bientôt' : null });
+      } catch { /* image absente */ }
+    }
+    if (items.length) store.push({ label, items });
+  }
+} catch (e) { console.log('magasin indisponible', e.message); }
+// Fiche du premier jeu du magasin
+const firstStore = store[0]?.items?.[0]?.appId;
+if (firstStore && !details[firstStore]) LIST_EXTRA.push(Number(firstStore));
+for (const id of LIST_EXTRA) await fillDetails(id);
+await writeFile(`${OUT}/data.json`, JSON.stringify({ games, details, store }));
 console.log(`vitrine : ${games.length} jeux, ${games.filter((g) => g.art.cover).length} couvertures`);

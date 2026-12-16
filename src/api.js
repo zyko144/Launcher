@@ -7,6 +7,7 @@ import { mockLibrary } from './mock.js';
 const noop = () => () => {};
 const SHOWCASE = typeof location !== 'undefined' && location.search.includes('vitrine');
 let showcaseData = null;
+const progressCbs = new Set();
 async function showcaseLibrary() {
   showcaseData = await (await fetch('/showcase/data.json')).json();
   const now = Date.now();
@@ -29,7 +30,13 @@ const web = {
   getLibrary: async () => (mock = mock || (SHOWCASE ? await showcaseLibrary() : mockLibrary())),
   rescan: async () => mock,
   launch: async () => true,
-  install: async () => true,
+  install: async (key) => {
+    if (!SHOWCASE) return true;
+    // Vitrine : téléchargement simulé (60 Go à ~90 Mo/s) pour montrer la progression.
+    const total = 60 * 1024 ** 3; let bytes = 0;
+    const id = setInterval(() => { bytes = Math.min(total, bytes + 92 * 1024 ** 2 * 0.5 * (0.85 + Math.random() * 0.3)); progressCbs.forEach((cb) => cb(key, { done: false, pct: (bytes / total) * 100, bytes, total })); if (bytes >= total) clearInterval(id); }, 500);
+    return true;
+  },
   checkUpdate: async () => ({ available: false, current: 'aperçu' }),
   pauseDownloads: async () => true,
   prefer: async () => true,
@@ -67,12 +74,12 @@ const web = {
   epicLoginCode: async () => ({ account: 'Ath', folder: null, ready: true }),
   epicLogout: async () => ({ account: null, folder: null, ready: true }),
   installLocations: async (key) => (key && key.startsWith('epic:') ? [{ path: 'D:\\Pulse Games', free: 734 * 1024 ** 3, total: 931 * 1024 ** 3 }, { path: 'C:\\Pulse Games', free: 182 * 1024 ** 3, total: 476 * 1024 ** 3 }] : web.steamLibraries()),
-  storeFeatured: async () => [
+  storeFeatured: async () => (SHOWCASE && showcaseData?.store?.length ? showcaseData.store : [
     { label: 'Meilleures ventes', items: ['Counter-Strike 2', 'Marvel Rivals', 'Monster Hunter Wilds', 'Elden Ring', 'Helldivers 2', 'Baldur’s Gate 3', 'Cyberpunk 2077', 'PEAK'].map((n, i) => ({ appId: String(100 + i), name: n, image: null, price: i === 0 ? 'Gratuit' : `${19 + i * 5},99 €`, discount: i === 3 ? 40 : 0 })) },
     { label: 'Bientôt disponibles', items: ['Hollow Knight: Silksong', 'Hades II', 'Subnautica 2', 'The Witcher 4', 'GTA VI', 'Slay the Spire 2'].map((n, i) => ({ appId: String(200 + i), name: n, image: null, price: null, discount: 0 })) },
-  ],
+  ]),
   storeSearch: async (term) => [{ appId: '1145360', name: `${term} (exemple)`, image: null, price: '24,50 €', discount: 0 }],
-  storeDetails: async (appId) => ({ found: true, steamAppId: appId, name: 'Jeu du magasin', short: "Description d'exemple : dans l'appli, la vraie vient du magasin Steam.", about: ['Un jeu d’exemple.'], genres: ['Action'], features: [], developers: ['Studio'], publishers: ['Éditeur'], release: '2026', reviews: { label: 'Très positives', total: 52000, pct: 93 }, screenshots: [], storeUrl: 'https://store.steampowered.com', price: '24,50 €', comingSoon: false }),
+  storeDetails: async (appId) => (SHOWCASE && showcaseData?.details?.[appId]) || ({ found: true, steamAppId: appId, name: 'Jeu du magasin', short: "Description d'exemple : dans l'appli, la vraie vient du magasin Steam.", about: ['Un jeu d’exemple.'], genres: ['Action'], features: [], developers: ['Studio'], publishers: ['Éditeur'], release: '2026', reviews: { label: 'Très positives', total: 52000, pct: 93 }, screenshots: [], storeUrl: 'https://store.steampowered.com', price: '24,50 €', comingSoon: false }),
   friends: async () => ({ friends: [
     { steamId: '1', name: 'Léo', avatar: null, state: 'ingame', game: 'Rocket League' }, { steamId: '2', name: 'Maxime', avatar: null, state: 'ingame', game: 'PEAK' },
     { steamId: '3', name: 'Sarah', avatar: null, state: 'online', game: null }, { steamId: '4', name: 'Nico', avatar: null, state: 'online', game: null },
@@ -95,7 +102,8 @@ const web = {
   steamLogin: async () => web.steamStatus(),
   steamDisconnect: async () => ({ connected: null, local: [{ steamId: '7656119', persona: 'Ath' }], hasApiKey: false }),
   steamApiKey: async () => web.steamStatus(),
-  onLibrary: noop, onGameState: noop, onSession: noop, onDemo: noop, onProgress: noop, demoReady: () => {},
+  onLibrary: noop, onGameState: noop, onSession: noop, onDemo: noop, demoReady: () => {},
+  onProgress: (cb) => { progressCbs.add(cb); return () => progressCbs.delete(cb); },
 };
 
 // Pulse en Rust (Tauri) : mêmes fonctions, appelées par invoke ; événements écoutés par listen.
