@@ -912,6 +912,71 @@ async fn friends_list(p: S<'_>) -> Result<Value, String> {
     }
 }
 
+/// Lien, code ami, SteamID ou pseudo personnalisé → SteamID64.
+async fn resolve_steam_id(p: &Pulse, input: &str) -> Option<String> {
+    let t = input.trim().trim_end_matches('/');
+    let last = t.rsplit('/').next().unwrap_or(t);
+    if last.len() == 17 && last.starts_with("7656") && last.chars().all(|c| c.is_ascii_digit()) { return Some(last.into()); }
+    if !last.is_empty() && last.len() <= 10 && last.chars().all(|c| c.is_ascii_digit()) { return last.parse::<u64>().ok().map(|n| (76561197960265728u64 + n).to_string()); }
+    let key = p.store.lock().unwrap().data.settings.all_keys().into_iter().next()?;
+    let v: Value = p.client.get("https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/").query(&[("key", key.as_str()), ("vanityurl", last)]).send().await.ok()?.json().await.ok()?;
+    v.pointer("/response/steamid").and_then(|x| x.as_str()).map(String::from)
+}
+
+/// Demandes d'amis Steam sans lancer Steam : liste, ajouter, accepter, ignorer, annuler.
+/// Passe par la page Steam de la communauté dans une fenêtre cachée (connexion demandée une seule fois).
+#[tauri::command]
+async fn steam_friend_action(p: S<'_>, action: String, target: Option<String>, interactive: bool) -> Result<Value, String> {
+    if !["list", "add", "accept", "ignore", "cancel"].contains(&action.as_str()) { return Err("Action inconnue.".into()); }
+    let sid = match (&action[..], target) {
+        ("list", _) => String::new(),
+        (_, Some(t)) => resolve_steam_id(&p, &t).await.ok_or("Joueur Steam introuvable : colle le lien de son profil ou son code ami.")?,
+        _ => return Err("Joueur Steam manquant.".into()),
+    };
+    let js = r#"(function(){try{if(window.__pulse||document.readyState!=='complete')return;
+var go=function(c,d){location.href='https://pulse.invalid/s?c='+c+'&d='+encodeURIComponent(d||'');};
+if(location.pathname.indexOf('/login')===0){window.__pulse=1;go('login');return;}
+if(!window.g_sessionID)return;window.__pulse=1;var A='__A__',S='__S__';
+if(A==='list'){var out=[];document.querySelectorAll('[data-steamid]').forEach(function(r){var id=r.getAttribute('data-steamid');if(!/^7656\d{13}$/.test(id)||out.some(function(o){return o.steamId===id}))return;var h=r.innerHTML;if(!/accept|cancel|ignore|annuler|ignorer/i.test(h))return;var n=r.querySelector('.friend_block_content,.invite_block_name,a');var im=r.querySelector('img');out.push({steamId:id,name:n?n.textContent.trim().split('\n')[0].trim():id,avatar:im?im.src:null,incoming:/accept/i.test(h)&&!/cancel|annuler/i.test(h)});});go('ok',JSON.stringify(out.slice(0,40)));return;}
+var url=A==='ignore'?'/actions/IgnoreFriendInviteAjax':A==='cancel'?'/actions/RemoveFriendAjax':'/actions/AddFriendAjax';
+var b='sessionID='+encodeURIComponent(g_sessionID)+'&steamid='+S+(A==='accept'?'&accept_invite=1':A==='add'?'&accept_invite=0':'');
+fetch(url,{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b}).then(function(r){return r.text().then(function(t){go(r.ok?'ok':'http'+r.status,t.slice(0,300));});}).catch(function(){go('net');});
+}catch(e){}})();"#.replace("__A__", &action).replace("__S__", &sid);
+    let url = url::Url::parse("https://steamcommunity.com/my/friends/pending").map_err(err)?;
+    if let Some(w) = p.app.get_webview_window("steam-community") { let _ = w.destroy(); }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+    let w = WebviewWindowBuilder::new(&p.app, "steam-community", WebviewUrl::External(url)).title("Steam — connecte-toi une fois pour gérer tes amis depuis Pulse").inner_size(900.0, 760.0).center().visible(false)
+        .on_navigation(move |u| {
+            if u.host_str() == Some("pulse.invalid") {
+                let get = |k: &str| u.query_pairs().find(|(q, _)| q == k).map(|(_, v)| v.into_owned()).unwrap_or_default();
+                let _ = tx.send((get("c"), get("d")));
+                return false;
+            }
+            true
+        })
+        .build().map_err(err)?;
+    let mut result = None;
+    for _ in 0..400 {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        while let Ok((c, d)) = rx.try_recv() {
+            if c == "login" {
+                if !interactive { let _ = w.destroy(); return Ok(json!({ "login": true })); }
+                let _ = w.show(); let _ = w.set_focus();
+            } else { result = Some((c, d)); }
+        }
+        if result.is_some() { break; }
+        let Some(w) = p.app.get_webview_window("steam-community") else { break };
+        let _ = w.eval(&js);
+    }
+    let _ = w.destroy();
+    match result {
+        Some((c, d)) if c == "ok" && action == "list" => Ok(json!({ "requests": serde_json::from_str::<Value>(&d).unwrap_or(json!([])) })),
+        Some((c, _)) if c == "ok" => Ok(json!({ "ok": true })),
+        Some((c, d)) => { log_to(&p.data_dir, &format!("amis steam {action} : {c} {d}")); Err("Steam a refusé. Réessaie dans un instant.".into()) }
+        None => Err("Connexion à Steam annulée.".into()),
+    }
+}
+
 /// Jeux en commun avec un ami (ceux qu'il a, et que j'ai aussi), du plus joué par lui au moins joué.
 #[tauri::command]
 async fn friend_common(p: S<'_>, steam_id: String) -> Result<Value, String> {
@@ -1251,7 +1316,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

@@ -31,6 +31,7 @@ export function Friends({ friends, error, games, onPlay, onInstall, openGame, on
       {!friends && !error && <div className="g-skel"><span className="shimmer" /></div>}
       <div className="f-layout">
         <div className="f-list">
+          <FriendRequests />
           {groups.map(([s, list]) => (
             <section key={s}>
               <span className="g-label">{STATE[s]} · {list.length}</span>
@@ -48,6 +49,39 @@ export function Friends({ friends, error, games, onPlay, onInstall, openGame, on
         </AnimatePresence>
       </div>
     </div>
+  );
+}
+
+// Ajouter un ami, accepter ou ignorer ses demandes : sans lancer Steam.
+function FriendRequests() {
+  const [reqs, setReqs] = useState(null);
+  const [login, setLogin] = useState(false);
+  const [add, setAdd] = useState('');
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const load = (interactive) => api.friendAction('list', null, interactive).then((r) => { setLogin(!!r.login); setReqs(r.requests || []); }).catch((e) => setMsg(String(e)));
+  useEffect(() => { load(false); }, []);
+  const act = async (action, target, done) => {
+    setBusy(target + action); setMsg(null);
+    try { await api.friendAction(action, target); setMsg(done); if (action === 'add') setAdd(''); await load(true); } catch (e) { setMsg(String(e)); }
+    setBusy(null);
+  };
+  const incoming = (reqs || []).filter((r) => r.incoming), sent = (reqs || []).filter((r) => !r.incoming);
+  const Row = ({ r, children }) => <div className="f-row"><FriendAvatar f={{ ...r, state: 'offline' }} /><div><b>{r.name}</b><small>{r.incoming ? 'Veut être ton ami' : 'Demande envoyée'}</small></div><span className="row" style={{ marginLeft: 'auto', gap: 6 }}>{children}</span></div>;
+  return (
+    <section>
+      <span className="g-label">Ajouter un ami</span>
+      <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (add.trim()) act('add', add.trim(), 'Demande envoyée ✓'); }}>
+        <input className="input" style={{ flex: 1 }} value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Lien du profil, code ami ou pseudo Steam" aria-label="Ajouter un ami Steam" spellCheck={false} />
+        <button className="btn-ghost small" disabled={!!busy || !add.trim()}>Ajouter</button>
+      </form>
+      {msg && <p className="muted" style={{ fontSize: 12 }}>{msg}</p>}
+      {login && <p className="muted" style={{ fontSize: 12 }}>Connecte-toi une fois à Steam pour voir tes demandes d'amis. <button className="link" onClick={() => load(true)}>Se connecter</button></p>}
+      {incoming.length > 0 && <span className="g-label" style={{ marginTop: 12 }}>Demandes reçues · {incoming.length}</span>}
+      {incoming.map((r) => <Row key={r.steamId} r={r}><button className="btn-ghost small" disabled={!!busy} onClick={() => act('accept', r.steamId, `${r.name} est ton ami ✓`)}>Accepter</button><button className="btn-ghost small" disabled={!!busy} onClick={() => act('ignore', r.steamId, 'Demande ignorée')}>Ignorer</button></Row>)}
+      {sent.length > 0 && <span className="g-label" style={{ marginTop: 12 }}>Demandes envoyées · {sent.length}</span>}
+      {sent.map((r) => <Row key={r.steamId} r={r}><button className="btn-ghost small" disabled={!!busy} onClick={() => act('cancel', r.steamId, 'Demande annulée')}>Annuler</button></Row>)}
+    </section>
   );
 }
 
