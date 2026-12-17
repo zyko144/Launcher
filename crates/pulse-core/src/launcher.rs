@@ -107,7 +107,8 @@ pub fn set_suspended(image: &str, suspend: bool) -> bool {
             if pids.contains(&te.th32OwnerProcessID) {
                 let h = OpenThread(THREAD_SUSPEND_RESUME, 0, te.th32ThreadID);
                 if !h.is_null() {
-                    if suspend { SuspendThread(h); } else { ResumeThread(h); }
+                    // Reprise complète : un programme gelé deux fois (double pause) ne doit jamais rester bloqué.
+                    if suspend { SuspendThread(h); } else { for _ in 0..32 { if ResumeThread(h) <= 1 { break; } } }
                     CloseHandle(h);
                     count += 1;
                 }

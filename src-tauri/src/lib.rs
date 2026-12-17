@@ -1371,6 +1371,8 @@ pub fn run() {
             app.manage(pulse.clone());
             if let Some(w) = app.get_webview_window("main") { let _ = w.show(); if std::env::args().any(|a| a == "--autostart") { let _ = w.minimize(); } }
             if demo_dir.is_none() && captures.is_none() {
+                // Filet de sécurité : rien ne reste gelé d'une session précédente (pause, limite de vitesse).
+                for i in ["steam.exe", "steamcmd.exe", "legendary.exe"] { pulse_core::launcher::set_suspended(i, false); }
                 let s = pulse.store.lock().unwrap().data.settings.clone();
                 more::apply_startup(s.autostart.unwrap_or(true), s.force_front.unwrap_or(true));
                 // Steam et Epic gardés en arrière-plan.
