@@ -23,9 +23,8 @@ pub fn apply_startup(autostart: bool, force_front: bool) {
     if autostart {
         if let Ok(exe) = std::env::current_exe() { let _ = run.set_value("Pulse", &format!("\"{}\" --autostart", exe.display())); }
     } else { let _ = run.delete_value("Pulse"); }
-    if force_front {
-        for name in ["Steam", "EpicGamesLauncher"] { let _ = run.delete_value(name); }
-    }
+    // Steam ne s'ouvre plus tout seul avec Windows (Pulse le lance quand un jeu en a besoin). Epic n'est pas touché.
+    if force_front { let _ = run.delete_value("Steam"); }
 }
 #[cfg(not(windows))]
 pub fn apply_startup(_: bool, _: bool) {}
@@ -37,11 +36,7 @@ pub fn keep_front() {
     use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE};
-    let sys = pulse_core::launcher::processes_light();
-    for pr in sys.processes().values() {
-        let n = pr.name().to_string_lossy().to_lowercase();
-        if n == "epicgameslauncher.exe" || n == "epicwebhelper.exe" { pr.kill(); }
-    }
+    // Epic n'est plus jamais fermé de force : son launcher sert aussi à la connexion des jeux Epic (RL…).
     unsafe extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
         if IsWindowVisible(h) == 0 { return 1; }
         let mut pid = 0u32;
@@ -573,6 +568,7 @@ pub async fn saves_backup(p: &Pulse, g: &pulse_core::model::Game, c: &Cloud) -> 
     if !zip_dir(&dir, &zip).await { return Err("Impossible de préparer la sauvegarde.".into()); }
     let body = std::fs::read(&zip).map_err(err)?;
     let size = body.len();
+    if size > 45 * 1024 * 1024 { return Err(format!("Sauvegarde trop lourde pour l'envoi en ligne ({} Mo, 45 Mo max).", size / 1024 / 1024)); }
     let r = p.client.post(object_url(c, g)).bearer_auth(&c.token).header("apikey", &c.key).header("x-upsert", "true").header("content-type", "application/zip").timeout(Duration::from_secs(600)).body(body).send().await.map_err(err)?;
     if !r.status().is_success() { log_to(&p.data_dir, &format!("sauvegarde {} : {}", g.key, r.status())); return Err("L'envoi de la sauvegarde a échoué.".into()); }
     Ok(json!({ "ok": true, "bytes": size }))
