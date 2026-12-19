@@ -98,6 +98,12 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
             return Ok(true);
         }
         if g.launch.as_ref().map(|l| l.kind == "legendary").unwrap_or(false) {
+            // Jamais de jeu lancé pendant qu'on écrit ses fichiers : l'exe resterait à l'ancienne version (anti-triche 210).
+            if p.epic_jobs.lock().unwrap().contains_key(&g.key) {
+                let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" }));
+                LAUNCH_AFTER.lock().unwrap().insert(g.key.clone());
+                return Err(format!("MAJ:Mise à jour de {} en cours : le jeu se lance tout seul à la fin.", g.title.as_deref().unwrap_or("ce jeu")));
+            }
             // Installation interrompue (fichiers manquants) : Pulse la termine au lieu de lancer.
             if pulse_core::stores::legendary::needs_repair(&p.legendary.config, &g.store_id) {
                 let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" }));
@@ -336,6 +342,9 @@ fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
     p.epic_jobs.lock().unwrap().insert(g.key.clone(), EpicJob { pid: pid.clone(), folder: folder.clone(), paused: false, fresh, verify, bumped: false });
     tokio::spawn(async move {
         let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
+        // Le jeu tourne encore (lancé avant la mise à jour) : on le ferme, sinon ses fichiers ne peuvent pas être remplacés.
+        let dir = folder.to_string_lossy().into_owned();
+        if folder.exists() { let _ = tokio::task::spawn_blocking(move || if pulse_core::launcher::game_running_in(&dir) { pulse_core::launcher::stop_in(&dir) }).await; }
         if let Err(e) = p.legendary.ensure(&p.client).await {
             let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": if e.starts_with("network") { "Erreur de connexion." } else { "Impossible de préparer le téléchargement." } } }));
             p.epic_jobs.lock().unwrap().remove(&g.key);

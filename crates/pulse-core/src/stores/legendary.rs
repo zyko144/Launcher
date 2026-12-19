@@ -180,7 +180,22 @@ impl Legendary {
         // Mis de côté pendant son attente (« Mettre en premier » sur un autre jeu) : il ne démarre pas.
         if *pid.lock().unwrap() == Some(0) { return Err("paused".into()); }
         let repair = force_repair || needs_repair(&self.config, app);
-        if repair { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "installation incomplète : réparation"); } }
+        if repair {
+            if let Some(f) = logf.as_mut() { let _ = writeln!(f, "installation incomplète : réparation"); }
+            // Vérification complète d'abord : sans elle, la réparation se fie à l'ancien état et ne retélécharge rien
+            // (ex. RocketLeague.exe resté à l'ancienne version car le jeu tournait pendant la mise à jour → EAC 210).
+            let _ = std::fs::remove_file(self.config.join("tmp").join(format!("{app}.repair")));
+            if let Ok(child) = self.command(&["-y", "verify", app]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+                *pid.lock().unwrap() = child.id();
+                if let Ok(out) = child.wait_with_output().await {
+                    let t = String::from_utf8_lossy(&out.stderr);
+                    if let Some(f) = logf.as_mut() { let _ = writeln!(f, "vérification : {}", t.lines().filter(|l| !l.contains("progress")).collect::<Vec<_>>().join("\n")); }
+                    // Arrêtée par « Annuler » (tuée avant la fin) : on ne lance pas la suite.
+                    if !out.status.success() && !t.contains("Verification f") { return Err("paused".into()); }
+                }
+                if *pid.lock().unwrap() == Some(0) { return Err("paused".into()); }
+            }
+        }
         let mut args = vec!["-y", "-v", "install", app, "--game-folder", folder_s.as_str(), "--skip-sdl"];
         // Réparation + mise à jour : un jeu « non reconnu » par l'anti-triche est remis à la dernière version.
         if repair { args.push("--repair-and-update"); }
