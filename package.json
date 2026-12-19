@@ -1,7 +1,7 @@
 {
   "name": "pulse",
   "productName": "Pulse",
-  "version": "0.17.2",
+  "version": "0.17.3",
   "description": "Pulse — un launcher pour tous tes jeux PC (Steam, Epic, EA, Ubisoft, GOG, Rockstar, Battle.net), en Rust avec Tauri",
   "author": "Ath",
   "license": "UNLICENSED",

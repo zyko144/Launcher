@@ -151,6 +151,8 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
                 p.runner.launch(&g, sp.as_deref()).await
             }.await;
             if let Err(e) = r { log_to(&p.data_dir, &format!("lancement {} : {e}", g.key)); let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" })); return Err(e); }
+            // Steam met à jour le jeu ou télécharge ses addons Workshop avant de le lancer : on le montre.
+            if g.platform == "steam" { watch_launch_download(p.inner().clone(), g.clone()); }
         }
     }
     p.store.lock().unwrap().mark_played(&key);
@@ -577,6 +579,30 @@ fn steam_libraries(p: S<'_>) -> Value {
 }
 
 /// Installation Steam : progression lue dans appmanifest_<id>.acf.
+fn watch_launch_download(p: Arc<Pulse>, g: Game) {
+    tokio::spawn(async move {
+        let Some(sp) = p.library.steam_path.lock().unwrap().clone() else { return };
+        let mut shown = false;
+        let mut last: Option<(u32, u64)> = None;
+        let mut est = 0u64;
+        for i in 0..900 {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            match steam::launch_download(&sp, &g.store_id) {
+                Some((workshop, stage)) => {
+                    if let Some((pid, w)) = pulse_core::launcher::io_written("steam.exe") { if let Some((lp, lw)) = last { if lp == pid && w >= lw { est += w - lw; } } last = Some((pid, w)); }
+                    let pct = if stage > 0 { (est as f64 / stage as f64 * 100.0).min(99.0) } else { 0.0 };
+                    let note = if workshop { "Steam télécharge tes addons Workshop avant de lancer le jeu" } else { "Steam met le jeu à jour avant de le lancer" };
+                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": est.min(stage), "total": stage, "update": true, "note": note, "via": "steam" } }));
+                    shown = true;
+                }
+                None if shown => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": null })); break; }
+                None if i > 30 => break,
+                None => {}
+            }
+        }
+    });
+}
+
 fn watch_install(p: Arc<Pulse>, g: Game) {
     if !p.watching.lock().unwrap().insert(g.key.clone()) { return; }
     tokio::spawn(async move {

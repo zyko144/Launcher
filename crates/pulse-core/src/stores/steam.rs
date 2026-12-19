@@ -137,6 +137,27 @@ pub fn scan(over: Option<&Path>, accounts: &[String], extra_libraries: &[PathBuf
 }
 
 /// Progression d'une installation lue dans appmanifest_<id>.acf : (terminé, octets reçus, octets à recevoir).
+/// Téléchargement en cours pour ce jeu au lancement (mise à jour ou addons Workshop) : (addons ?, octets à écrire).
+pub fn launch_download(steam: &Path, app_id: &str) -> Option<(bool, u64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    if active_download(steam).as_deref() != Some(app_id) { return None; }
+    let mut f = fs::File::open(steam.join("logs").join("content_log.txt")).ok()?;
+    let len = f.metadata().ok()?.len();
+    let _ = f.seek(SeekFrom::Start(len.saturating_sub(96 * 1024)));
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let tag = format!("AppID {app_id} ");
+    let mut workshop = false;
+    let mut stage = 0u64;
+    for line in text.lines().filter(|l| l.contains(&tag)) {
+        if line.contains("Workshop update changed") { workshop = true; }
+        else if line.contains(" App update changed") { workshop = false; }
+        if let Some(st) = line.split("stage ").nth(1) { stage = st.split('/').nth(1).and_then(|x| x.trim().split(|c: char| !c.is_ascii_digit()).next()).and_then(|x| x.parse().ok()).unwrap_or(stage); }
+    }
+    Some((workshop, stage))
+}
+
 /// Jeu que le client Steam télécharge en ce moment (lu dans son journal content_log), s'il y en a un.
 pub fn active_download(steam: &Path) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
@@ -151,7 +172,7 @@ pub fn active_download(steam: &Path) -> Option<String> {
         let Some(rest) = line.split("AppID ").nth(1) else { continue };
         let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
         if id.is_empty() { continue; }
-        if let Some(state) = rest.split("App update changed : ").nth(1) {
+        if let Some(state) = rest.split("App update changed : ").nth(1).or_else(|| rest.split("Workshop update changed : ").nth(1)) {
             if state.contains("Downloading") || state.contains("Staging") || state.contains("Preallocating") || state.contains("Reconfiguring") || state.contains("Verifying") { active = Some(id); }
             else if state.trim().starts_with("None") && active.as_deref() == Some(id.as_str()) { active = None; }
         }
