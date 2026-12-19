@@ -58,6 +58,7 @@ pub fn read_manifest(file: &Path, steamapps: &Path) -> Option<Game> {
         installing: flags & 4 == 0 && flags != 0,
         install_dir: st.str("installdir").map(|d| steamapps.join("common").join(d).to_string_lossy().into_owned()),
         owner: st.str("LastOwner").filter(|o| o.len() == 17).map(String::from),
+        update: flags & 4 != 0 && flags & 2 != 0,
         size_bytes: if size > 0 { Some(size) } else { None },
         last_played_store: unix_to_iso(last),
         launch: l,

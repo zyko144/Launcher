@@ -124,6 +124,33 @@ impl Legendary {
             .and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.contains("[RememberMe]") && t.contains("Data=")).unwrap_or(false)
     }
 
+    /// Jeux installés qui ont une mise à jour chez Epic (noms d'appli Legendary).
+    pub async fn check_updates(&self) -> Option<Vec<String>> {
+        let out = tokio::time::timeout(std::time::Duration::from_secs(120), self.command(&["list-installed", "--check-updates"]).output()).await.ok()?.ok()?;
+        if !out.status.success() { return None; }
+        let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let re = regex::Regex::new(r"App name:\s*([^\s|)]+)").unwrap();
+        let mut cur: Option<String> = None;
+        let mut list = vec![];
+        for line in text.lines() {
+            if let Some(c) = re.captures(line) { cur = Some(c[1].to_string()); }
+            if line.to_lowercase().contains("update available") { if let Some(a) = cur.clone() { if !list.contains(&a) { list.push(a); } } }
+        }
+        Some(list)
+    }
+
+    /// Synchronise les jeux avec le launcher Epic (dans les deux sens) : versions et dossiers identiques,
+    /// pour qu'un jeu mis à jour par Pulse ne soit pas re-téléchargé par Epic, et inversement.
+    pub async fn egl_sync(&self) {
+        let _g = self.lock.lock().await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(120), self.command(&["-y", "egl-sync", "--one-shot"]).output()).await;
+    }
+
+    /// Le jeu est déjà installé par Legendary ?
+    pub fn is_installed(&self, app: &str) -> bool {
+        std::fs::read_to_string(self.config.join("installed.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| v.get(app).is_some()).unwrap_or(false)
+    }
+
     pub async fn logout(&self) { let _ = self.command(&["auth", "--delete"]).output().await; }
 
     /// Jeux possédés (avec images officielles) et jeux installés par Pulse.
@@ -151,6 +178,8 @@ impl Legendary {
         if repair { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "installation incomplète : réparation"); } }
         let mut args = vec!["-y", "-v", "install", app, "--game-folder", folder_s.as_str(), "--skip-sdl"];
         if repair { args.push("--repair"); }
+        // Déjà installé : seulement la mise à jour, dans son dossier actuel.
+        else if self.is_installed(app) { args.truncate(4); args.extend(["--update-only", "--skip-sdl"]); }
         let mut child = self.command(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         let stderr = child.stderr.take();
         let stdout = child.stdout.take();

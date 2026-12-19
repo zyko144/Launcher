@@ -116,6 +116,8 @@ export default function App() {
         if (st === 'idle') setPresence(null).catch(() => {});
       }),
       // Partie terminée : sauvegarde envoyée sur le compte Pulse.
+      // Mise à jour finie : le jeu demandé se lance tout seul.
+      api.onAutolaunch((key) => { const g = gamesRef.current.find((x) => x.key === key); if (g && playRef.current) playRef.current(g); }),
       api.onSavesAuto((key) => { cloudArgs().then((c) => c && api.gameSaves(key, 'backup', c)).catch(() => {}); }),
       api.onSession(() => { setTimeout(() => syncRef.current && syncRef.current(), 800); }),
       api.onProgress((key, pr) => {
@@ -216,17 +218,26 @@ export default function App() {
     flash('Téléchargement de la mise à jour… Pulse va redémarrer tout seul.');
     try { await api.installUpdate(update.url); } catch (e) { setUpdating(false); flash(simpleError(e)); }
   };
+  const updateGame = async (g) => {
+    try { const r = await api.gameUpdate(g.key); flash(r === 'steam' ? `Steam met à jour ${g.title} en arrière-plan.` : `Mise à jour de ${g.title}…`); }
+    catch (e) { flash(simpleError(e)); }
+  };
+  const playRef = useRef(null);
   const play = async (g) => {
     setFocusKey(g.key);
     setFailures((f) => ({ ...f, [g.key]: null }));
     try { await api.launch(g.key); flash(`${g.title} se lance…`); }
     catch (e) {
+      // Mise à jour lancée avant le jeu : ce n'est pas une erreur.
+      const raw = String((e && e.message) || e || '');
+      if (raw.includes('MAJ:')) { setStates((s) => ({ ...s, [g.key]: 'idle' })); flash(raw.slice(raw.indexOf('MAJ:') + 4)); return; }
       const msg = simpleError(e);
       setStates((s) => ({ ...s, [g.key]: 'idle' }));
       setFailures((f) => ({ ...f, [g.key]: msg }));
       flash(msg);
     }
   };
+  playRef.current = play;
   const startInstall = async (g, library, free) => {
     if (free != null) dlRoom.current[g.key] = free;
     setFailures((f) => ({ ...f, [g.key]: null }));
@@ -328,7 +339,7 @@ export default function App() {
       <GameMenu byKey={byKey} onPlay={play} onInstall={install} onFavorite={favorite} onOpen={openGame} onPrefer={prefer} onFolder={(g) => api.openFolder(g.key)} onCancel={cancelDl} onVerify={verifyGame} onUninstall={uninstallGame} progress={progress} />
       <Backdrop game={page === 'store' || page === 'friends' ? null : page === 'storegame' ? (storeItem ? { key: `store:${storeItem.appId}`, title: storeItem.name, art: { hero: storeItem.image } } : null) : shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'friends' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'friends' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} updates={games.filter((g) => g.update && g.installed && !(progress[g.key] && !progress[g.key].done))} onUpdate={updateGame} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence initial={false}>

@@ -33,6 +33,8 @@ pub struct Library {
     pub legendary: Mutex<Option<crate::stores::legendary::Legendary>>,
     /// Téléchargements Epic en cours : on ne relit pas la liste Epic pendant ce temps.
     pub epic_busy: std::sync::atomic::AtomicUsize,
+    /// Jeux Epic qui ont une mise à jour (vérifié auprès d'Epic par Legendary).
+    pub updates: Mutex<std::collections::HashSet<String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,7 +46,7 @@ pub struct Platforms { pub detected: BTreeMap<String, usize> }
 
 impl Library {
     pub fn new(store: Arc<Mutex<LocalStore>>, artwork: Arc<Artwork>, demo_dir: Option<PathBuf>, cache_file: PathBuf) -> Arc<Self> {
-        let lib = Arc::new(Library { store, artwork, demo_dir, cache_file, by_store: Mutex::new(BTreeMap::new()), games: Mutex::new(vec![]), steam_path: Mutex::new(None), disk: Mutex::new(disk::DiskScan::default()), disk_running: Mutex::new(false), scanning: tokio::sync::Mutex::new(()), titles_running: Mutex::new(false), on_update: Mutex::new(None), legendary: Mutex::new(None), epic_busy: Default::default() });
+        let lib = Arc::new(Library { store, artwork, demo_dir, cache_file, by_store: Mutex::new(BTreeMap::new()), games: Mutex::new(vec![]), steam_path: Mutex::new(None), disk: Mutex::new(disk::DiskScan::default()), disk_running: Mutex::new(false), scanning: tokio::sync::Mutex::new(()), titles_running: Mutex::new(false), on_update: Mutex::new(None), legendary: Mutex::new(None), epic_busy: Default::default(), updates: Default::default() });
         if let Some(c) = fs::read_to_string(&lib.cache_file).ok().and_then(|t| serde_json::from_str::<Cache>(&t).ok()) {
             *lib.by_store.lock().unwrap() = c.by_store;
             *lib.disk.lock().unwrap() = c.disk;
@@ -298,6 +300,7 @@ impl Library {
                         label: if dup(&x.platform) { x.title.clone() } else { None },
                         account: if x.platform == "steam" { x.owner.as_ref().and_then(|o| personas.get(o).cloned().or_else(|| s.steam_accounts.iter().find(|a| &a.steam_id == o).map(|a| a.persona.clone()))) } else { None } }).collect()
                 },
+                update: g.update || self.updates.lock().unwrap().contains(&g.key),
                 art,
             }
         }).collect();

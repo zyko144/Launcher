@@ -167,6 +167,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
               {game.otherAccount && <span className="chip warn-chip">Compte Steam : {game.account || 'autre compte'}</span>}
               {!game.otherAccount && game.account && game.platform === 'steam' && <span className="chip">Compte Steam : <b>{game.account}</b></span>}
               {game.owned === false && <span className="chip warn-chip">Pas dans ta bibliothèque Steam</span>}
+              {game.update && !(progress && !progress.done) && <span className="chip warn-chip">Mise à jour disponible : elle se fait toute seule quand tu cliques sur Jouer</span>}
             </div>
             <div className="hero-actions">
               <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} onBuy={() => onBuy(game, d)} />

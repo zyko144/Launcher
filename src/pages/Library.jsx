@@ -60,7 +60,7 @@ export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, fil
               onClick={() => onOpen(g)} onMouseEnter={() => setFocusPreview(g)} role="button" tabIndex={0} aria-label={g.title}
               onKeyDown={(e) => { if (e.key === 'Enter') onOpen(g); }}>
               <div className="frame"><GameArt game={g} kind="cover" /></div>
-              <span className="badge">{platformName(g.platform)}{g.otherAccount ? ' · autre compte' : ''}</span>
+              <span className="badge">{platformName(g.platform)}{g.otherAccount ? ' · autre compte' : ''}{g.update ? ' · mise à jour' : ''}</span>
               {g.favorite && <span className="fav"><Icon name="starFill" size={16} /></span>}
               <div className="overlay"><b>{g.title}</b><small>{g.installed ? playtime(g.playtime) : 'Non installé'}</small></div>
               {progress[g.key] && !progress[g.key].done && <span className="card-progress"><i style={{ width: `${progress[g.key].pct || 2}%` }} /></span>}

@@ -93,6 +93,20 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
                 start_epic_install(p.inner().clone(), g.clone(), folder);
                 return Err("L'installation n'était pas finie : Pulse la termine, le jeu sera prêt à la fin du téléchargement.".into());
             }
+            // Pas encore vérifié depuis l'ouverture de Pulse : on regarde maintenant (une seule fois).
+            if !EPIC_CHECKED.load(std::sync::atomic::Ordering::SeqCst) {
+                if let Some(list) = p.legendary.check_updates().await { EPIC_CHECKED.store(true, std::sync::atomic::Ordering::SeqCst); *p.library.updates.lock().unwrap() = list.into_iter().map(|a| format!("epic:{a}")).collect(); p.update.notify_one(); }
+            }
+            // Mise à jour Epic en attente : un jeu périmé ne se connecte pas aux serveurs (RL…). Pulse la fait, puis lance le jeu.
+            if p.library.updates.lock().unwrap().contains(&g.key) {
+                let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" }));
+                LAUNCH_AFTER.lock().unwrap().insert(g.key.clone());
+                if !p.epic_jobs.lock().unwrap().contains_key(&g.key) {
+                    let folder = g.install_dir.clone().map(PathBuf::from).unwrap_or_else(default_games_dir);
+                    start_epic_job(p.inner().clone(), g.clone(), folder, false);
+                }
+                return Err(format!("MAJ:Mise à jour de {} en cours : le jeu se lance tout seul à la fin.", g.title.as_deref().unwrap_or("ce jeu")));
+            }
             epic_prereqs(&p, &g).await;
             let log = p.data_dir.join("logs").join("epic-launch.log");
             if let Err(e) = p.legendary.launch(&g.store_id, &log).await {
@@ -102,6 +116,17 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
             }
             p.runner.track(g.clone());
         } else {
+            // Mise à jour Steam en attente et téléchargeur Steam connecté : Pulse la fait, puis lance le jeu.
+            if g.platform == "steam" && g.update && !more::steamcmd_busy() && more::owner_account(&p, &g.store_id).map(|a| more::ready_for(&p, &a)).unwrap_or(false) {
+                if let Some((lib, folder)) = steam_place(&g) {
+                    let p2 = p.inner().clone();
+                    let g2 = g.clone();
+                    tokio::spawn(async move {
+                        if more::steamcmd_install(&p2, &g2.key, &g2.store_id, &lib, &folder, false).await.is_ok() { let _ = p2.app.emit("game:autolaunch", json!({ "key": g2.key })); }
+                    });
+                    return Err(format!("MAJ:Mise à jour de {} en cours : le jeu se lance tout seul à la fin.", g.title.as_deref().unwrap_or("ce jeu")));
+                }
+            }
             let r = async {
                 if g.platform == "steam" { more::before_steam_launch(&g.key)?; pulse_core::launcher::mark_steam_by_pulse(); }
                 if g.platform == "steam" && g.installed { ensure_steam_owner(&p, &g).await?; }
@@ -178,6 +203,48 @@ fn sysinfo_free(p: &std::path::Path) -> u64 {
 /// Téléchargement Epic par Pulse (Legendary) avec progression, pause (arrêt) et reprise.
 fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) { start_epic_job(p, g, folder, false) }
 
+static EPIC_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Jeux à lancer dès que leur mise à jour est finie.
+static LAUNCH_AFTER: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Bibliothèque Steam et dossier d'un jeu Steam installé.
+fn steam_place(g: &Game) -> Option<(PathBuf, String)> {
+    let dir = PathBuf::from(g.install_dir.clone()?);
+    let folder = dir.file_name()?.to_string_lossy().to_string();
+    let lib = dir.parent()?.parent()?.parent()?.to_path_buf();
+    Some((lib, folder))
+}
+
+/// Mettre à jour un jeu depuis Pulse (Epic par Legendary, Steam par le téléchargeur Steam ou Steam en arrière-plan).
+#[tauri::command]
+async fn game_update(p: S<'_>, key: String) -> Result<String, String> {
+    let g = find(&p, &key)?;
+    match g.platform.as_str() {
+        "epic" if p.store.lock().unwrap().data.epic_account.is_some() => {
+            if !p.epic_jobs.lock().unwrap().contains_key(&g.key) {
+                let folder = g.install_dir.clone().map(PathBuf::from).unwrap_or_else(default_games_dir);
+                start_epic_job(p.inner().clone(), g, folder, false);
+            }
+            Ok("started".into())
+        }
+        "steam" => {
+            if more::owner_account(&p, &g.store_id).map(|a| more::ready_for(&p, &a)).unwrap_or(false) {
+                let (lib, folder) = steam_place(&g).ok_or("Dossier du jeu introuvable.")?;
+                let p2 = p.inner().clone();
+                tokio::spawn(async move { let _ = more::steamcmd_install(&p2, &g.key, &g.store_id, &lib, &folder, false).await; });
+                Ok("started".into())
+            } else {
+                // Sans téléchargeur connecté : Steam (caché) fait ses mises à jour tout seul.
+                let sp = p.library.steam_path.lock().unwrap().clone();
+                if !pulse_core::launcher::is_running("steam.exe") { pulse_core::launcher::restart_steam_silent(sp.as_deref()).await; }
+                Ok("steam".into())
+            }
+        }
+        _ => Err("Les mises à jour de ce jeu se font dans sa propre boutique.".into()),
+    }
+}
+
 fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
     { let mut s = p.store.lock().unwrap(); s.data.epic_pending.insert(g.key.clone(), folder.to_string_lossy().into_owned()); s.save(); }
     let pid = Arc::new(Mutex::new(None));
@@ -217,8 +284,13 @@ fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
             Ok(()) => {
                 p.epic_jobs.lock().unwrap().remove(&g.key);
                 { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&g.key); s.save(); }
-                let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": true, "fresh": !verify } }));
+                let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": true, "fresh": !verify && !p.library.updates.lock().unwrap().contains(&g.key) } }));
+                p.library.updates.lock().unwrap().remove(&g.key);
+                // Même version vue par le launcher Epic : pas de re-téléchargement de son côté.
+                p.legendary.egl_sync().await;
                 p.library.scan().await;
+                p.update.notify_one();
+                if LAUNCH_AFTER.lock().unwrap().remove(&g.key) { let _ = p.app.emit("game:autolaunch", json!({ "key": g.key })); }
             }
             Err(_) if paused || cancelled => {}
             Err(e) => {
@@ -1406,6 +1478,24 @@ pub fn run() {
                         }
                     }
                 });
+                // Mises à jour Epic : synchronisées avec le launcher Epic, vérifiées au démarrage puis toutes les 30 min.
+                let p2 = pulse.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(20)).await;
+                    let mut first = true;
+                    loop {
+                        let logged = p2.store.lock().unwrap().data.epic_account.is_some();
+                        if logged && p2.legendary.available() && p2.library.epic_busy.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                            if first { p2.legendary.egl_sync().await; first = false; }
+                            if let Some(list) = p2.legendary.check_updates().await {
+                                *p2.library.updates.lock().unwrap() = list.into_iter().map(|a| format!("epic:{a}")).collect();
+                                EPIC_CHECKED.store(true, std::sync::atomic::Ordering::SeqCst);
+                                p2.update.notify_one();
+                            }
+                        }
+                        tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+                    }
+                });
                 // Liste de souhaits surveillée et jeux Steam mis à jour sans Steam : au démarrage puis toutes les 6 h.
                 let p = pulse.clone();
                 tauri::async_runtime::spawn(async move {
@@ -1466,7 +1556,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, game_update, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .run(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer");

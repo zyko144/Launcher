@@ -55,6 +55,9 @@ pub struct Game {
     /// Steam : compte (SteamID64) qui a installé le jeu (champ LastOwner du manifest).
     #[serde(default)]
     pub owner: Option<String>,
+    /// Une mise à jour attend (Steam : manifest ; Epic : vérifiée auprès d'Epic).
+    #[serde(default)]
+    pub update: bool,
 }
 
 /// Ce que voit l'interface.
@@ -83,6 +86,8 @@ pub struct GameView {
     pub other_account: bool,
     /// Copies du même jeu sur d'autres boutiques (pour choisir « via Steam / via Epic »).
     pub variants: Vec<Variant>,
+    /// Mise à jour disponible : à faire dans Pulse (le jeu ne se lance pas en version périmée).
+    pub update: bool,
     pub art: ArtView,
 }
 
