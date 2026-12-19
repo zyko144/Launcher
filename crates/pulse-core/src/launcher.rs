@@ -54,11 +54,42 @@ pub fn is_running(image: &str) -> bool {
 }
 
 /// Un programme du dossier du jeu est-il ouvert ?
+/// Lecture minimale (nom du fichier seulement, droit « limité ») : rien que les anti-triche (Easy Anti-Cheat…)
+/// puissent prendre pour une intrusion dans le jeu.
 pub fn running_in(dir: &str) -> bool {
     let d = dir.to_lowercase().replace('/', "\\");
     let d = if d.ends_with('\\') { d } else { format!("{d}\\") };
-    processes().processes().values().any(|p| p.exe().map(|e| e.to_string_lossy().to_lowercase().replace('/', "\\").starts_with(&d)).unwrap_or(false))
+    exe_paths().iter().any(|e| e.to_lowercase().replace('/', "\\").starts_with(&d))
 }
+
+#[cfg(windows)]
+fn exe_paths() -> Vec<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+    let mut out = vec![];
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE { return out; }
+        let mut pe: PROCESSENTRY32W = std::mem::zeroed();
+        pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut pe) != 0;
+        while ok {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pe.th32ProcessID);
+            if !h.is_null() {
+                let mut buf = [0u16; 1024];
+                let mut len = buf.len() as u32;
+                if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 { out.push(String::from_utf16_lossy(&buf[..len as usize])); }
+                CloseHandle(h);
+            }
+            ok = Process32NextW(snap, &mut pe) != 0;
+        }
+        CloseHandle(snap);
+    }
+    out
+}
+#[cfg(not(windows))]
+fn exe_paths() -> Vec<String> { processes().processes().values().filter_map(|p| p.exe().map(|e| e.to_string_lossy().into_owned())).collect() }
 
 pub async fn ensure_steam_silent(steam: Option<&Path>) {
     if is_running("steam.exe") { return; }
@@ -94,7 +125,7 @@ pub fn set_suspended(image: &str, suspend: bool) -> bool {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
     use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME};
     let image = image.to_lowercase();
-    let pids: Vec<u32> = processes().processes().iter().filter(|(_, p)| p.name().to_string_lossy().to_lowercase() == image).map(|(pid, _)| pid.as_u32()).collect();
+    let pids: Vec<u32> = processes_light().processes().iter().filter(|(_, p)| p.name().to_string_lossy().to_lowercase() == image).map(|(pid, _)| pid.as_u32()).collect();
     if pids.is_empty() { return false; }
     let mut count = 0;
     unsafe {

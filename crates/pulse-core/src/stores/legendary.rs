@@ -267,11 +267,16 @@ impl Legendary {
     }
 
     /// Prérequis d'un jeu installé (ex. Easy Anti-Cheat) : (exécutable, arguments) s'il faut l'installer.
+    /// Version installée du jeu.
+    pub fn version(&self, app: &str) -> Option<String> {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(self.config.join("installed.json")).ok()?).ok()?;
+        v.get(app)?.get("version")?.as_str().map(String::from)
+    }
+
     pub fn prereq(&self, app: &str) -> Option<(PathBuf, String, Vec<String>)> {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(self.config.join("installed.json")).ok()?).ok()?;
         let g = v.get(app)?;
         let pi = g.get("prereq_info")?;
-        if pi.get("installed").and_then(|x| x.as_bool()).unwrap_or(false) { return None; }
         let path = pi.get("path")?.as_str()?;
         let dir = g.get("install_path")?.as_str()?;
         let ids: Vec<String> = pi.get("ids").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|i| i.as_str().map(String::from)).collect()).unwrap_or_default();

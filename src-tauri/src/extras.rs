@@ -41,20 +41,10 @@ pub fn game_mode_off() {
     if let Some(p) = SAVED_PLAN.lock().unwrap().take() { let _ = hidden("powercfg", &["/setactive", &p]); }
 }
 
-/// Processus du jeu (lancés depuis son dossier) en priorité « au-dessus de la normale ».
+/// Priorité des processus du jeu : plus touchée. Ouvrir un jeu protégé par un anti-triche
+/// (Easy Anti-Cheat…) pour changer sa priorité peut le faire refuser au lancement.
 #[cfg(windows)]
-fn set_priority_in(dir: &str) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS, PROCESS_SET_INFORMATION};
-    let d = dir.to_lowercase().replace('/', "\\");
-    let d = if d.ends_with('\\') { d } else { format!("{d}\\") };
-    let sys = pulse_core::launcher::processes();
-    for (pid, p) in sys.processes() {
-        if p.exe().map(|e| e.to_string_lossy().to_lowercase().replace('/', "\\").starts_with(&d)).unwrap_or(false) {
-            unsafe { let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid.as_u32()); if !h.is_null() { SetPriorityClass(h, ABOVE_NORMAL_PRIORITY_CLASS); CloseHandle(h); } }
-        }
-    }
-}
+fn set_priority_in(_dir: &str) {}
 
 // ---------- Statut Discord : « Joue à <jeu> » avec l'image du jeu et le temps écoulé ----------
 

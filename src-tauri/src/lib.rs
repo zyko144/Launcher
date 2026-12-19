@@ -876,10 +876,12 @@ async fn store_get_free(p: S<'_>, app_id: String, title: String) -> Result<bool,
 async fn epic_prereqs(p: &Pulse, g: &Game) {
     let Some((exe, args, ids)) = p.legendary.prereq(&g.store_id) else { return };
     let _ = &args;
-    let done_key = format!("prereq:{}", g.store_id);
+    // Une fois par jeu ET par version : Easy Anti-Cheat s'enregistre pour chaque jeu (sinon « client de jeu
+    // non reconnu »), même si son service est déjà sur le PC grâce à un autre jeu.
+    let version = p.legendary.version(&g.store_id).unwrap_or_default();
+    let done_key = format!("eac:{}:{version}", g.store_id);
     if p.store.lock().unwrap().data.epic_prereqs.contains(&done_key) { return; }
-    // Easy Anti-Cheat déjà présent sur le PC (par Steam ou Epic) : rien à faire.
-    if ids.iter().any(|i| i == "EAC_Service") && service_exists("EasyAntiCheat_EOS") { mark_prereq(p, &done_key); return; }
+    let _ = &ids;
     if !exe.exists() { return; }
     #[cfg(windows)]
     {
@@ -891,16 +893,6 @@ async fn epic_prereqs(p: &Pulse, g: &Game) {
 }
 
 fn mark_prereq(p: &Pulse, key: &str) { let mut s = p.store.lock().unwrap(); s.data.epic_prereqs.insert(key.to_string()); s.save(); }
-
-fn service_exists(name: &str) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        return std::process::Command::new("sc").args(["query", name]).creation_flags(0x0800_0000).output().map(|o| o.status.success()).unwrap_or(false);
-    }
-    #[allow(unreachable_code)]
-    { let _ = name; false }
-}
 
 /// Si le launcher Epic est déjà connecté sur ce PC, Pulse reprend la connexion tout seul.
 async fn epic_auto(p: &Pulse) -> bool {
@@ -1467,8 +1459,9 @@ pub fn run() {
                     loop {
                         std::thread::sleep(Duration::from_millis(500));
                         let limit = p2.store.lock().unwrap().data.settings.dl_limit as u64 * 1_000_000;
+                        // Sans limite, aucune mesure (rien ne lit les autres programmes, jeux compris).
+                        if limit == 0 || *p2.paused.lock().unwrap() || !(more::steamcmd_busy() || pulse_core::launcher::is_running("legendary.exe")) { continue; }
                         let written = io.written(&["steamcmd.exe", "legendary.exe"]);
-                        if limit == 0 || *p2.paused.lock().unwrap() { continue; }
                         let rate = written * 2;
                         if rate > limit {
                             let ms = ((rate as f64 / limit as f64 - 1.0) * 500.0).min(3000.0) as u64;
