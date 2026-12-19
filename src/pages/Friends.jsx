@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { api } from '../api.js';
+import { simpleError } from '../errors.js';
 import { pulseFriends, pulseFriendAdd, pulseFriendRespond, pulseMessages, pulseSend } from '../cloud.js';
 import { playtime } from '../format.js';
 import { hashHue } from '../format.js';
@@ -103,11 +104,11 @@ function FriendRequests() {
   const [add, setAdd] = useState('');
   const [busy, setBusy] = useState(null);
   const [msg, setMsg] = useState(null);
-  const load = (interactive) => api.friendAction('list', null, interactive).then((r) => { setLogin(!!r.login); setReqs(r.requests || []); }).catch((e) => setMsg(String(e)));
+  const load = (interactive) => api.friendAction('list', null, interactive).then((r) => { setLogin(!!r.login); setReqs(r.requests || []); }).catch((e) => setMsg(simpleError(e)));
   useEffect(() => { load(false); }, []);
   const act = async (action, target, done) => {
     setBusy(target + action); setMsg(null);
-    try { await api.friendAction(action, target); setMsg(done); if (action === 'add') setAdd(''); await load(true); } catch (e) { setMsg(String(e)); }
+    try { await api.friendAction(action, target); setMsg(done); if (action === 'add') setAdd(''); await load(true); } catch (e) { setMsg(simpleError(e)); }
     setBusy(null);
   };
   const incoming = (reqs || []).filter((r) => r.incoming), sent = (reqs || []).filter((r) => !r.incoming);

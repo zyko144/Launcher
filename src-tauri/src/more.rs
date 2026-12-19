@@ -55,7 +55,8 @@ pub fn keep_front() {
         let title = String::from_utf16_lossy(&t[..tl.max(0) as usize]);
         // Fenêtre principale et liste d'amis : fermées (Steam reste dans la zone de notification).
         // Connexion, Steam Guard, mises à jour : laissées ouvertes.
-        if title == "Steam" || title.starts_with("Liste d'amis") || title.starts_with("Friends List") { PostMessageW(h, WM_CLOSE, 0, 0); }
+        // Une seule fois : la fenêtre principale ouverte par Pulse. Ensuite Pulse ne touche plus à Steam.
+        if title == "Steam" { PostMessageW(h, WM_CLOSE, 0, 0); pulse_core::launcher::clear_steam_mark(); return 0; }
         1
     }
     // Steam ouvert par toi (pas par Pulse) : on ne touche à rien.
@@ -231,8 +232,8 @@ static RESUME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 static UPDATES_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Lance SteamCMD sans fenêtre : connexion mémorisée + commandes. Err("login") s'il faut se reconnecter.
+/// À appeler en tenant le verrou RUN.
 async fn steamcmd_run(p: &Pulse, acc: &str, cmds: &[String], mut on_line: impl FnMut(&str)) -> Result<(), String> {
-    let _lock = RUN.lock().await;
     let exe = ensure_steamcmd(p).await?;
     let mut args = vec!["+@NoPromptForPassword".to_string(), "1".into(), "+login".into(), acc.to_string()];
     args.extend(cmds.iter().cloned());
@@ -251,7 +252,7 @@ async fn steamcmd_run(p: &Pulse, acc: &str, cmds: &[String], mut on_line: impl F
         match out.read_until(b'\n', &mut buf).await { Ok(0) | Err(_) => break, _ => {} }
         let line = String::from_utf8_lossy(&buf).to_string();
         if line.contains("Cached credentials not found") || line.contains("No cached credentials") || line.contains("password:") || line.contains("Login Failure") || line.contains("Invalid Password") || (line.contains("Logging in user") && line.contains("FAILED")) { login_fail = true; }
-        if line.contains("ERROR!") { failed = Some(line.trim().to_string()); }
+        if line.to_lowercase().contains("error!") { failed = Some(line.trim().to_string()); }
         on_line(&line);
     }
     let _ = child.wait().await;
@@ -281,21 +282,44 @@ fn adopt_manifest(lib: &Path, dir: &Path, app_id: &str, folder: &str) {
     let _ = std::fs::write(&dst, text);
 }
 
-fn close_steam(p: &Pulse) -> impl std::future::Future<Output = ()> + '_ {
-    async move {
-        if !pulse_core::launcher::is_running("steam.exe") { return; }
-        let sp = p.library.steam_path.lock().unwrap().clone();
-        if let Some(exe) = sp.map(|s| s.join("steam.exe")) { let _ = std::process::Command::new(exe).arg("-shutdown").spawn(); }
-        for _ in 0..60 { tokio::time::sleep(Duration::from_millis(500)).await; if !pulse_core::launcher::is_running("steam.exe") { break; } }
-    }
+/// Ferme Steam proprement. Ok(true) s'il tournait (à rouvrir après), Err s'il refuse de se fermer.
+async fn close_steam(p: &Pulse) -> Result<bool, String> {
+    if !pulse_core::launcher::is_running("steam.exe") { return Ok(false); }
+    let sp = p.library.steam_path.lock().unwrap().clone();
+    if let Some(exe) = sp.map(|s| s.join("steam.exe")) { let _ = std::process::Command::new(exe).arg("-shutdown").spawn(); }
+    for _ in 0..60 { tokio::time::sleep(Duration::from_millis(500)).await; if !pulse_core::launcher::is_running("steam.exe") { return Ok(true); } }
+    Err("Steam ne s'est pas fermé : réessaie dans un instant.".into())
 }
+
+/// Steam rouvert en arrière-plan s'il tournait avant le téléchargement.
+fn reopen_steam(p: &Pulse, was: bool) {
+    if !was { return; }
+    let sp = p.library.steam_path.lock().unwrap().clone();
+    if let Some(exe) = sp.map(|s| s.join("steam.exe")).filter(|e| e.exists()) { pulse_core::launcher::mark_steam_by_pulse(); let _ = std::process::Command::new(exe).arg("-silent").spawn(); }
+}
+
+/// Fichiers de SteamCMD retirés du dossier du jeu : seulement son manifeste (et le dossier s'il est vide).
+fn tidy(dir: &Path, app_id: &str) {
+    let sa = dir.join("steamapps");
+    let _ = std::fs::remove_file(sa.join(format!("appmanifest_{app_id}.acf")));
+    let _ = std::fs::remove_dir(sa.join("common"));
+    let _ = std::fs::remove_dir(&sa);
+}
+
+pub fn current() -> Option<String> { CURRENT.lock().unwrap().clone() }
+/// Retire un téléchargement en attente de reprise.
+pub fn drop_pending(key: &str) -> bool { let mut q = PENDING.lock().unwrap(); let n = q.len(); q.retain(|j| j.key != key); q.len() != n }
 
 /// Installe, vérifie ou met à jour un jeu Steam par SteamCMD, avec la progression envoyée à l'interface.
 /// Steam est fermé pendant ce temps (un même compte ne peut pas être connecté deux fois).
 pub async fn steamcmd_install(p: &Pulse, key: &str, app_id: &str, lib: &Path, folder: &str, validate: bool) -> Result<(), String> {
     let acc = owner_account(p, app_id).ok_or("Aucun compte Steam trouvé sur ce PC.")?;
     if !ready_for(p, &acc) { return Err(format!("compte {acc} non connecté")); }
-    close_steam(p).await;
+    // Jamais pendant une partie (fermer Steam couperait le jeu), ni pendant une connexion du téléchargeur.
+    if p.runner.any_running() { return Err("Ferme ton jeu en cours : Steam doit être fermé pour cette mise à jour.".into()); }
+    if LOGIN.lock().await.is_some() { return Err("Connexion du téléchargeur Steam en cours.".into()); }
+    let _run = RUN.lock().await;
+    let was = close_steam(p).await?;
     let dir = lib.join("steamapps").join("common").join(folder);
     let fresh = !dir.exists();
     std::fs::create_dir_all(&dir).map_err(err)?;
@@ -317,7 +341,10 @@ pub async fn steamcmd_install(p: &Pulse, key: &str, app_id: &str, lib: &Path, fo
     }).await;
     *CURRENT.lock().unwrap() = None;
     if success { adopt_manifest(lib, &dir, app_id, folder); }
-    let _ = std::fs::remove_dir_all(dir.join("steamapps"));
+    tidy(&dir, app_id);
+    reopen_steam(p, was);
+    // Terminé avec succès : une annulation arrivée trop tard n'efface rien.
+    if success { p.cancelled.lock().unwrap().remove(key); }
     // Arrêté pour laisser jouer : reprendra à la fermeture du jeu.
     if r.as_ref().err().map(String::as_str) == Some("interrupted") {
         PENDING.lock().unwrap().push(Job { key: key.into(), app_id: app_id.into(), lib: lib.into(), folder: folder.into(), validate });
@@ -342,8 +369,9 @@ pub async fn steamcmd_install(p: &Pulse, key: &str, app_id: &str, lib: &Path, fo
             Err(e)
         }
         other => {
-            // Pas sur ce compte, coupure… : le client Steam caché prend le relais (pas d'erreur affichée ici).
+            // Installation neuve : le client Steam caché prend le relais. Mise à jour / vérification : message clair.
             if fresh && !success { let _ = std::fs::remove_dir_all(&dir); }
+            else { let _ = p.app.emit("game:progress", json!({ "key": key, "progress": { "error": "La mise à jour par le téléchargeur Steam a échoué : Steam la fera au lancement du jeu." } })); }
             Err(other.err().unwrap_or_else(|| "incomplet".into()))
         }
     }
@@ -361,7 +389,10 @@ pub fn steamcmd_stop() {
 /// à jour, on refuse ; sinon SteamCMD est arrêté proprement et reprendra à la fermeture du jeu.
 pub fn before_steam_launch(key: &str) -> Result<(), String> {
     if !steamcmd_busy() { return Ok(()); }
-    if CURRENT.lock().unwrap().as_deref() == Some(key) { return Err("Ce jeu est en train de se télécharger : il sera jouable à la fin (progression dans Téléchargements).".into()); }
+    let cur = CURRENT.lock().unwrap().clone();
+    if cur.as_deref() == Some(key) { return Err("Ce jeu est en train de se télécharger : il sera jouable à la fin (progression dans Téléchargements).".into()); }
+    // Seulement un vrai téléchargement (pas la connexion du téléchargeur) est arrêté puis repris.
+    if cur.is_none() { return Ok(()); }
     INTERRUPTED.store(true, std::sync::atomic::Ordering::SeqCst);
     pulse_core::launcher::set_suspended("steamcmd.exe", false);
     steamcmd_stop();
@@ -374,13 +405,14 @@ pub async fn resume_after_play(p: &Pulse) {
     tokio::time::sleep(Duration::from_secs(5)).await;
     let jobs: Vec<Job> = std::mem::take(&mut *PENDING.lock().unwrap());
     for j in jobs { let _ = steamcmd_install(p, &j.key, &j.app_id, &j.lib, &j.folder, j.validate).await; }
-    if UPDATES_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst) { close_steam(p).await; steamcmd_update_all(p).await; }
+    if UPDATES_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst) { steamcmd_update_all(p).await; }
 }
 
 /// Mises à jour des jeux Steam installés (une connexion par compte), quand Steam est fermé et qu'aucun jeu ne tourne.
 /// La progression du jeu en cours s'affiche dans Téléchargements.
 pub async fn steamcmd_update_all(p: &Pulse) {
     if !steamcmd_ready(p) || pulse_core::launcher::is_running("steam.exe") || p.runner.any_running() || steamcmd_busy() { return; }
+    let Ok(_run) = RUN.try_lock() else { return };
     let games: Vec<_> = p.library.games.lock().unwrap().iter().filter(|g| g.platform == "steam" && g.installed).cloned().collect();
     let mut by_acc: std::collections::BTreeMap<String, Vec<(String, PathBuf, PathBuf, String, String)>> = Default::default();
     for g in games {
@@ -393,7 +425,7 @@ pub async fn steamcmd_update_all(p: &Pulse) {
         by_acc.entry(acc).or_default().push((g.key.clone(), lib, dir, g.store_id.clone(), folder));
     }
     let re = Regex::new(r"progress: ([\d.]+) \((\d+) / (\d+)\)").unwrap();
-    let done_re = Regex::new(r"(?:Success! App|ERROR! .*App) '(\d+)'").unwrap();
+    let done_re = Regex::new(r"(?i)(success! app|error! .*app) '(\d+)'").unwrap();
     for (acc, todo) in by_acc {
         let mut cmds = vec![];
         for (_, lib, dir, id, _) in &todo {
@@ -404,28 +436,33 @@ pub async fn steamcmd_update_all(p: &Pulse) {
         let keys: Vec<(String, String)> = todo.iter().map(|t| (t.3.clone(), t.0.clone())).collect();
         let mut i = 0usize;
         let mut moved = false;
-        *CURRENT.lock().unwrap() = keys.first().map(|k| k.1.clone());
+        let mut ok_ids: Vec<String> = vec![];
         let r = steamcmd_run(p, &acc, &cmds, |line| {
             let Some((_, key)) = keys.get(i) else { return };
             if let Some(c) = re.captures(line) {
+                // Le jeu n'est « en cours de téléchargement » que s'il télécharge vraiment.
+                if !moved { *CURRENT.lock().unwrap() = Some(key.clone()); }
                 moved = true;
                 let pct: f64 = c[1].parse().unwrap_or(0.0);
                 let _ = app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": pct, "bytes": c[2].parse::<u64>().unwrap_or(0), "total": c[3].parse::<u64>().unwrap_or(0), "update": true } }));
             }
             if let Some(c) = done_re.captures(line) {
-                if let Some(j) = keys.iter().position(|k| k.0 == c[1]) {
-                    let _ = app.emit("game:progress", json!({ "key": keys[j].1, "progress": if moved { json!({ "done": true, "update": true }) } else { Value::Null } }));
+                if let Some(j) = keys.iter().position(|k| k.0 == c[2]) {
+                    let success = c[1].to_lowercase().starts_with("success");
+                    if success { ok_ids.push(c[2].to_string()); }
+                    let _ = app.emit("game:progress", json!({ "key": keys[j].1, "progress": if moved && success { json!({ "done": true, "update": true }) } else { Value::Null } }));
                     i = j + 1;
                     moved = false;
-                    *CURRENT.lock().unwrap() = keys.get(i).map(|k| k.1.clone());
+                    *CURRENT.lock().unwrap() = None;
                 }
             }
         }).await;
         *CURRENT.lock().unwrap() = None;
+        // Seuls les jeux réellement mis à jour reprennent le manifeste de SteamCMD.
         for (key, lib, dir, id, folder) in &todo {
-            if r.as_ref().err().map(String::as_str) != Some("login") { adopt_manifest(lib, dir, id, folder); }
-            let _ = std::fs::remove_dir_all(dir.join("steamapps"));
-            if r.is_err() { let _ = p.app.emit("game:progress", json!({ "key": key, "progress": Value::Null })); }
+            if ok_ids.contains(id) { adopt_manifest(lib, dir, id, folder); }
+            tidy(dir, id);
+            if !ok_ids.contains(id) { let _ = p.app.emit("game:progress", json!({ "key": key, "progress": Value::Null })); }
         }
         if r.as_ref().err().map(String::as_str) == Some("interrupted") { UPDATES_PENDING.store(true, std::sync::atomic::Ordering::SeqCst); break; }
     }

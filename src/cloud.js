@@ -133,3 +133,13 @@ export async function clearAvatar() {
   const { data } = await supabase.from('pulse_profiles').update({ avatar_url: null }).eq('id', s.session.user.id).select().maybeSingle();
   return data;
 }
+
+// Photo Steam reprise telle quelle (lien Steam) : seulement si le profil n'a pas déjà une photo.
+export async function useSteamAvatar(url, force = false) {
+  const { data: s } = await supabase.auth.getSession();
+  if (!s.session || !url) return null;
+  let q = supabase.from('pulse_profiles').update({ avatar_url: url }).eq('id', s.session.user.id);
+  if (!force) q = q.is('avatar_url', null);
+  const { data } = await q.select().maybeSingle();
+  return data;
+}

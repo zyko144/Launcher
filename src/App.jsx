@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion';
 import { api, isDemo } from './api.js';
-import { supabase, loadProfile, pullLibrary, pushLibrary, cloudArgs, setPresence } from './cloud.js';
+import { supabase, loadProfile, pullLibrary, pushLibrary, cloudArgs, setPresence, useSteamAvatar } from './cloud.js';
 import { accentFor } from './accent.js';
 import { simpleError } from './errors.js';
 import { Backdrop } from './ui/Backdrop.jsx';
@@ -99,7 +99,7 @@ export default function App() {
 
   // Bibliothèque
   useEffect(() => {
-    api.getLibrary().then((r) => { setLib(r); setLoaded(true); });
+    api.getLibrary().then((r) => { setLib(r); setLoaded(true); }).catch(() => setLoaded(true));
     const offs = [
       api.onLibrary((r) => setLib((l) => ({ ...l, ...r }))),
       api.onGameState((key, st) => {
@@ -122,7 +122,13 @@ export default function App() {
       api.onSession(() => { setTimeout(() => syncRef.current && syncRef.current(), 800); }),
       api.onProgress((key, pr) => {
         // Jeu tout juste installé : sa sauvegarde en ligne est remise en place.
-        if (pr && pr.done && pr.fresh) cloudArgs().then((c) => c && api.gameSaves(key, 'info', c).then((i) => i && i.at && api.gameSaves(key, 'restore', c).then(() => flashRef.current('Ta sauvegarde en ligne a été récupérée ✓')))).catch(() => {});
+        // On demande d'abord : une partie plus récente peut déjà être sur ce PC.
+        if (pr && pr.done && pr.fresh) cloudArgs().then((c) => c && api.gameSaves(key, 'info', c).then((i) => {
+          if (!i || !i.at) return;
+          const g = gamesRef.current.find((x) => x.key === key);
+          if (!window.confirm(`${g ? g.title : 'Ce jeu'} : une sauvegarde en ligne existe (${new Date(i.at).toLocaleString('fr-FR')}). La remettre sur ce PC ?\n\nChoisis Annuler si tu as déjà une partie plus récente ici.`)) return;
+          return api.gameSaves(key, 'restore', c).then(() => flashRef.current('Ta sauvegarde en ligne a été récupérée ✓'));
+        })).catch(() => {});
         setProgress((s) => {
         // Vitesse calculée sur les octets reçus entre deux mises à jour.
         const prev = s[key];
@@ -147,6 +153,11 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s || null));
     return () => data.subscription.unsubscribe();
   }, []);
+  // Compte Steam relié et pas encore de photo Pulse : la photo Steam devient celle de Pulse.
+  useEffect(() => {
+    if (!profile || profile.avatar_url) return;
+    api.steamAvatar().then((url) => url && useSteamAvatar(url)).then((p) => p && setProfile(p)).catch(() => {});
+  }, [profile && profile.id, profile && profile.avatar_url, steamSetup]);
   // Présence pour les amis Pulse : rafraîchie chaque minute.
   useEffect(() => {
     if (!session) return;

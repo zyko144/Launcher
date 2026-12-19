@@ -48,7 +48,7 @@ impl Legendary {
 
     pub fn command(&self, args: &[&str]) -> tokio::process::Command {
         let mut c = tokio::process::Command::new(&self.exe);
-        c.args(args).env("LEGENDARY_CONFIG_PATH", &self.config).env("PYTHONIOENCODING", "utf-8").env("PYTHONUNBUFFERED", "1").env("PYTHONUTF8", "1").stdin(Stdio::null());
+        c.kill_on_drop(true).args(args).env("LEGENDARY_CONFIG_PATH", &self.config).env("PYTHONIOENCODING", "utf-8").env("PYTHONUNBUFFERED", "1").env("PYTHONUTF8", "1").stdin(Stdio::null());
         #[cfg(windows)]
         c.creation_flags(0x0800_0000); // pas de console
         c
@@ -126,6 +126,7 @@ impl Legendary {
 
     /// Jeux installés qui ont une mise à jour chez Epic (noms d'appli Legendary).
     pub async fn check_updates(&self) -> Option<Vec<String>> {
+        let _g = self.lock.lock().await;
         let out = tokio::time::timeout(std::time::Duration::from_secs(120), self.command(&["list-installed", "--check-updates"]).output()).await.ok()?.ok()?;
         if !out.status.success() { return None; }
         let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
@@ -256,9 +257,11 @@ impl Legendary {
         let mut logf = std::fs::OpenOptions::new().create(true).append(true).open(log).ok();
         if let Some(f) = logf.as_mut() { let _ = writeln!(f, "\n=== {} launch {app}", crate::model::now_iso()); }
         let mut c = self.command(&["launch", app, "--skip-version-check"]);
-        c.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let out = tokio::time::timeout(std::time::Duration::from_secs(90), c.output()).await;
-        let out = match out { Ok(Ok(o)) => o, Ok(Err(e)) => return Err(e.to_string()), Err(_) => { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "(toujours en cours après 90 s)"); } return Ok(()); } };
+        c.kill_on_drop(false).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // Legendary rend la main dès que le jeu démarre ; s'il garde ses sorties ouvertes, on n'attend pas plus de 20 s.
+        let child = c.spawn().map_err(|e| e.to_string())?;
+        let out = tokio::time::timeout(std::time::Duration::from_secs(20), child.wait_with_output()).await;
+        let out = match out { Ok(Ok(o)) => o, Ok(Err(e)) => return Err(e.to_string()), Err(_) => { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "(jeu lancé, Legendary toujours ouvert après 20 s)"); } return Ok(()); } };
         let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         if let Some(f) = logf.as_mut() { let _ = writeln!(f, "{}\n=== fin : {:?}", text.trim(), out.status); }
         if out.status.success() { return Ok(()); }

@@ -103,6 +103,7 @@ pub async fn ensure_steam_silent(steam: Option<&Path>) {
 /// Steam ouvert par Pulse (lancement d'un jeu, téléchargement…) : seules ces fenêtres-là sont cachées.
 /// Si c'est toi qui ouvres Steam, Pulse n'y touche pas.
 static STEAM_BY_PULSE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+pub fn clear_steam_mark() { *STEAM_BY_PULSE.lock().unwrap() = None; }
 pub fn mark_steam_by_pulse() { *STEAM_BY_PULSE.lock().unwrap() = Some(std::time::Instant::now()); }
 pub fn steam_by_pulse_recently() -> bool { STEAM_BY_PULSE.lock().unwrap().map(|t| t.elapsed().as_secs() < 90).unwrap_or(false) }
 
@@ -168,7 +169,7 @@ pub async fn uninstall_steam_game(steam: &Path, app_id: &str) -> bool {
         let manifest = apps.join(format!("appmanifest_{app_id}.acf"));
         let Ok(text) = std::fs::read_to_string(&manifest) else { continue };
         let root = crate::vdf::parse(&text);
-        if let Some(dir) = root.get("AppState").and_then(|s| s.str("installdir")).filter(|d| !d.is_empty() && !d.contains("..")) {
+        if let Some(dir) = root.get("AppState").and_then(|s| s.str("installdir")).filter(|d| !d.is_empty() && !d.contains("..") && std::path::Path::new(d).components().count() == 1) {
             let _ = std::fs::remove_dir_all(apps.join("common").join(dir));
         }
         let _ = std::fs::remove_dir_all(apps.join("downloading").join(app_id));
@@ -200,7 +201,7 @@ pub async fn cancel_steam_download(steam: &Path, app_id: &str) -> bool {
         let _ = std::fs::remove_dir_all(apps.join("downloading").join(app_id));
         if !fully {
             let _ = std::fs::remove_file(&manifest);
-            if let Some(dir) = st.and_then(|s| s.str("installdir")).filter(|d| !d.is_empty() && !d.contains("..")) {
+            if let Some(dir) = st.and_then(|s| s.str("installdir")).filter(|d| !d.is_empty() && !d.contains("..") && std::path::Path::new(d).components().count() == 1) {
                 let _ = std::fs::remove_dir_all(apps.join("common").join(dir));
             }
         }
@@ -297,11 +298,12 @@ impl Runner {
             tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(15)).await; (me.on_state)(&g.key, "idle"); });
             return;
         };
-        if !me.sessions.lock().unwrap().insert(g.key.clone()) { return; }
+        if !me.sessions.lock().unwrap().insert(g.key.clone()) { (me.on_state)(&g.key, "running"); return; }
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(4)).await;
             let mut start: Option<Instant> = None;
             let mut tries = 0;
+            let mut gone = 0;
             loop {
                 let d = dir.clone();
                 let running = tokio::task::spawn_blocking(move || running_in(&d)).await.unwrap_or(false);
@@ -310,10 +312,12 @@ impl Runner {
                     (None, false) => {
                         tries += 1;
                         // Rien n'a démarré au bout de 2 minutes : le lancement a échoué.
-                        if tries > 24 { me.sessions.lock().unwrap().remove(&g.key); (me.on_state)(&g.key, "failed"); return; }
+                        // (mise à jour de Steam avant le jeu, anti-triche, shaders… : jusqu'à 6 min)
+                        if tries > 72 { me.sessions.lock().unwrap().remove(&g.key); (me.on_state)(&g.key, "failed"); return; }
                     }
-                    (Some(s), false) => { (me.on_session)(&g.key, ((s.elapsed().as_secs() + 30) / 60).max(1)); break; }
-                    (Some(_), true) => {}
+                    // Fermé pour de vrai (deux relevés de suite : un relais de l'anti-triche ne coupe pas la session).
+                    (Some(s), false) => { gone += 1; if gone >= 2 { (me.on_session)(&g.key, ((s.elapsed().as_secs() + 30) / 60).max(1)); break; } }
+                    (Some(_), true) => { gone = 0; }
                 }
                 tokio::time::sleep(Duration::from_secs(if start.is_some() { 10 } else { 5 })).await;
             }
