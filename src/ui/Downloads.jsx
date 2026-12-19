@@ -5,7 +5,7 @@ import { GameArt } from './GameArt.jsx';
 import { DownloadBar, DownloadControls } from '../pages/Game.jsx';
 
 // Téléchargements en cours : pastille en haut, liste avec barre, Mo, vitesse, pause et arrêt.
-export function Downloads({ items: raw, updates = [], onUpdate, onFirst, onPause, onCancel, onOpen }) {
+export function Downloads({ items: raw, updates: allUpdates = [], onUpdate, onFirst, onPause, onCancel, onOpen }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -17,6 +17,8 @@ export function Downloads({ items: raw, updates = [], onUpdate, onFirst, onPause
   // Ordre : celui qui télécharge, puis ceux en attente, puis ceux en pause.
   const rank = (x) => (x.progress.paused ? 2 : x.progress.queued ? 1 : 0);
   const items = [...raw].sort((a, b) => rank(a) - rank(b));
+  // Un jeu déjà en train de se mettre à jour n'apparaît pas une 2e fois dans « Mises à jour disponibles ».
+  const updates = allUpdates.filter((u) => !raw.some((x) => x.game.key === u.key));
   if (!items.length && !updates.length) return null;
   const avg = items.length ? items.reduce((s, x) => s + (x.progress.pct || 0), 0) / items.length : 0;
   const paused = items.length > 0 && items.every((x) => x.progress.paused);
