@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useScroll, useTransform, useMotionValueEvent } from 'framer-motion';
 import { HeroTitle } from './Home.jsx';
 import { Icon } from '../ui/Icons.jsx';
+import { HoldButton } from '../ui/HoldButton.jsx';
 import { PlayButton } from '../ui/Chrome.jsx';
 import { Variants } from '../ui/Variants.jsx';
 import { GameClips, GameAchievements, GameSaves } from '../ui/GameExtras.jsx';
@@ -55,7 +56,7 @@ export function DownloadControls({ progress, onPause, onCancel }) {
   return (
     <>
       <button className="btn-round glass" onClick={() => onPause(!progress.paused)} aria-label={progress.paused ? 'Reprendre le téléchargement' : 'Mettre en pause'}><Icon name={progress.paused ? 'play' : 'pause'} size={progress.paused ? 15 : 18} /></button>
-      <button className="btn-round glass" onClick={onCancel} aria-label="Arrêter le téléchargement"><Icon name="close" size={17} /></button>
+      <HoldButton className="btn-round glass" holdLabel={<Icon name="close" size={17} />} title="Maintenir pour arrêter" aria-label="Arrêter le téléchargement (maintenir)" onConfirm={() => onCancel(true)}><Icon name="close" size={17} /></HoldButton>
     </>
   );
 }
@@ -98,7 +99,7 @@ function Manage({ game, onVerify, onUninstall }) {
           <motion.div className="var-menu glass" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.18 }}>
             <span className="g-label">Gérer</span>
             <button className="menu-item left" onClick={() => { setOpen(false); onVerify(game); }}><Icon name="shield" size={15} />Vérifier les fichiers</button>
-            <button className="menu-item left danger" onClick={() => { setOpen(false); onUninstall(game); }}><Icon name="trash" size={15} />Désinstaller</button>
+            <HoldButton className="menu-item left danger" onConfirm={() => { setOpen(false); onUninstall(game, true); }}><Icon name="trash" size={15} />Désinstaller</HoldButton>
           </motion.div>
         )}
       </AnimatePresence>
@@ -172,7 +173,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
             <div className="hero-actions">
               <PlayButton game={game} state={state} progress={progress} onPlay={() => onPlay(game)} onInstall={() => onInstall(game)} onBuy={() => onBuy(game, d)} />
               <Variants game={game} onPrefer={onPrefer} />
-              {progress && !progress.done && <DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} />}
+              {progress && !progress.done && <DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={(c) => onCancel(game, c)} />}
               <button className={`btn-round glass ${game.favorite ? 'on' : ''}`} onClick={() => onFavorite(game)} aria-label={game.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name={game.favorite ? 'starFill' : 'star'} /></button>
               {game.installDir && <button className="btn-round glass" onClick={() => api.openFolder(game.key)} aria-label="Ouvrir le dossier du jeu"><Icon name="folder" /></button>}
               {(game.installed || game.installDir) && !(progress && !progress.done) && (game.platform === 'epic' || game.platform === 'steam') && <Manage game={game} onVerify={onVerify} onUninstall={onUninstall} />}

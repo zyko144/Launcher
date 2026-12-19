@@ -282,13 +282,13 @@ export default function App() {
     try { await api.verify(g.key); flash(g.platform === 'epic' ? `Vérification de ${g.title} : les fichiers manquants seront retéléchargés` : `Vérification de ${g.title} lancée`); }
     catch (e) { flash(simpleError(e)); }
   };
-  const uninstallGame = async (g) => {
-    if (!window.confirm(`Désinstaller ${g.title} ? Les fichiers du jeu seront supprimés de ton disque (ça ne peut pas être annulé).`)) return;
+  const uninstallGame = async (g, confirmed = false) => {
+    if (!confirmed && !window.confirm(`Désinstaller ${g.title} ? Les fichiers du jeu seront supprimés de ton disque (ça ne peut pas être annulé).`)) return;
     flash(`Désinstallation de ${g.title}…`);
     try { await api.uninstall(g.key); flash(`${g.title} est désinstallé`); } catch (e) { flash(simpleError(e)); }
   };
-  const cancelDl = async (g) => {
-    if (!window.confirm(`Arrêter le téléchargement de ${g.title} ? Ce qui a été téléchargé sera supprimé.`)) return;
+  const cancelDl = async (g, confirmed = false) => {
+    if (confirmed !== true && !window.confirm(`Arrêter le téléchargement de ${g.title} ? Ce qui a été téléchargé sera supprimé.`)) return;
     setProgress((s) => ({ ...s, [g.key]: null }));
     flash(`Téléchargement de ${g.title} arrêté`);
     try { await api.cancelDownload(g.key); } catch (e) { flash(simpleError(e)); }

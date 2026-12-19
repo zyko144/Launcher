@@ -8,6 +8,7 @@ import { api } from '../api.js';
 import { platformName, relative } from '../format.js';
 import { simpleError } from '../errors.js';
 import { setAvatar, clearAvatar, useSteamAvatar } from '../cloud.js';
+import { HoldButton } from '../ui/HoldButton.jsx';
 
 const ease = [0.22, 1, 0.36, 1];
 const TABS = [
@@ -381,7 +382,7 @@ function AvatarPicker({ profile, onProfile }) {
           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={pick} disabled={busy} hidden />
         </label>
         <button className="btn-ghost small" disabled={busy} onClick={async () => { const url = await api.steamAvatar().catch(() => null); if (!url) { setMsg('Relie ton compte Steam pour reprendre sa photo.'); return; } const p = await useSteamAvatar(url, true); if (p && onProfile) { onProfile(p); setMsg('Photo Steam reprise ✓'); } }}>Reprendre ma photo Steam</button>
-        {profile.avatar_url && <button className="btn-ghost small" disabled={busy} onClick={async () => { const p = await clearAvatar(); if (p && onProfile) onProfile(p); }}>Retirer</button>}
+        {profile.avatar_url && <HoldButton className="btn-ghost small" holdLabel="Maintiens…" onConfirm={async () => { const p = await clearAvatar(); if (p && onProfile) onProfile(p); }}>Retirer</HoldButton>}
         <label className="row" style={{ gap: 8, fontSize: 13, cursor: 'pointer' }}>
           <input type="checkbox" checked={steam} onChange={(e) => setSteam(e.target.checked)} /> Mettre aussi sur mon compte Steam
         </label>

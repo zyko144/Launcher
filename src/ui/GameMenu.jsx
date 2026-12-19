@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Icon } from './Icons.jsx';
+import { HoldButton } from './HoldButton.jsx';
 import { platformName } from '../format.js';
 
 // Clic droit : menu de Pulse sur un jeu (et plus de menu du navigateur nulle part).
@@ -40,7 +41,7 @@ export function GameMenu({ byKey, onPlay, onInstall, onFavorite, onOpen, onPrefe
           <button className="menu-item" onClick={run(() => onOpen(g))}><Icon name="info" size={15} />Voir la fiche</button>
           {g.installed && g.installDir && <button className="menu-item" onClick={run(() => onFolder(g))}><Icon name="folder" size={15} />Ouvrir le dossier</button>}
           {(g.installed || g.installDir) && !dl && (g.platform === 'epic' || g.platform === 'steam') && <button className="menu-item" onClick={run(() => onVerify(g))}><Icon name="shield" size={15} />Vérifier les fichiers</button>}
-          {(g.installed || g.installDir) && !dl && (g.platform === 'epic' || g.platform === 'steam') && <button className="menu-item danger" onClick={run(() => onUninstall(g))}><Icon name="trash" size={15} />Désinstaller</button>}
+          {(g.installed || g.installDir) && !dl && (g.platform === 'epic' || g.platform === 'steam') && <HoldButton className="menu-item danger" onConfirm={run(() => onUninstall(g, true))}><Icon name="trash" size={15} />Désinstaller</HoldButton>}
           {g.variants && g.variants.length > 1 && <>
             <span className="g-label">Lancer avec</span>
             {g.variants.map((v) => (

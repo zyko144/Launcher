@@ -52,7 +52,7 @@ export function Downloads({ items: raw, updates = [], onUpdate, onFirst, onPause
                 </div>
                 <div className="dl-ctl">
                   {i > 0 && onFirst && <button className="btn-round glass small" title="Mettre en premier" aria-label={`Mettre ${game.title} en premier`} onClick={() => onFirst(game)}><Icon name="arrowUp" size={14} /></button>}
-                  <DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} />
+                  <DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={(c) => onCancel(game, c)} />
                 </div>
               </div>
             ))}
