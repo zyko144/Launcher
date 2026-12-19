@@ -114,8 +114,10 @@ export function PlayButton({ game, state, progress, onPlay, onInstall, onBuy }) 
       </button>
     );
   }
-  if (state === 'launching') return <button className="btn-play" disabled><Icon name="loader" size={16} className="spin" />Lancement…</button>;
-  if (state === 'running') return <button className="btn-play" disabled><Icon name="check" size={16} />En jeu</button>;
+  // Lancement ou partie en cours : un bouton pour arrêter tout de suite (lancement qui traîne, jeu bloqué).
+  const stop = (e) => { e.stopPropagation(); api.gameStop(game.key).catch(() => {}); };
+  if (state === 'launching') return <span className="row" style={{ gap: 8 }}><button className="btn-play" disabled><Icon name="loader" size={16} className="spin" />Lancement…</button><button className="btn-round glass" title="Annuler le lancement" aria-label="Annuler le lancement" onClick={stop}><Icon name="close" size={16} /></button></span>;
+  if (state === 'running') return <span className="row" style={{ gap: 8 }}><button className="btn-play" disabled><Icon name="check" size={16} />En jeu</button><button className="btn-round glass" title="Fermer le jeu" aria-label="Fermer le jeu" onClick={stop}><Icon name="close" size={16} /></button></span>;
   if (!game.installed && game.installing) return <button className="btn-play" disabled><Icon name="loader" size={16} className="spin" />Installation…</button>;
   if (!game.installed && game.owned === false) return <button className="btn-play buy" onClick={onBuy}><Icon name="cart" size={17} />Acheter</button>;
   if (!game.installed) return <button className="btn-play" onClick={onInstall} disabled={!game.canInstall}><Icon name="download" size={17} />Installer</button>;

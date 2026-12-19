@@ -182,7 +182,8 @@ impl Legendary {
         let repair = force_repair || needs_repair(&self.config, app);
         if repair { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "installation incomplète : réparation"); } }
         let mut args = vec!["-y", "-v", "install", app, "--game-folder", folder_s.as_str(), "--skip-sdl"];
-        if repair { args.push("--repair"); }
+        // Réparation + mise à jour : un jeu « non reconnu » par l'anti-triche est remis à la dernière version.
+        if repair { args.push("--repair-and-update"); }
         // Déjà installé : seulement la mise à jour, dans son dossier actuel.
         else if self.is_installed(app) { args.truncate(4); args.extend(["--update-only", "--skip-sdl"]); }
         let mut child = self.command(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;

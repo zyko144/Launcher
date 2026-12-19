@@ -128,6 +128,7 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
                 launch_via_egl(&p, &g);
             } else {
                 p.runner.track(g.clone());
+                watch_eac(p.inner().clone(), g.clone());
             }
         } else {
             // Mise à jour Steam en attente et téléchargeur Steam connecté : Pulse la fait, puis lance le jeu.
@@ -233,6 +234,52 @@ fn epic_update_failed(p: &Pulse, key: &str) {
 static LAUNCHING: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
 /// Mises à jour qui ont échoué pendant cette session : on n'insiste plus, le jeu se lance.
 static UPDATE_FAILED: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Arrêter un jeu (ou un lancement qui traîne) depuis Pulse.
+#[tauri::command]
+async fn game_stop(p: S<'_>, key: String) -> Result<bool, String> {
+    let g = find(&p, &key)?;
+    p.runner.forget(&key);
+    LAUNCHING.lock().unwrap().remove(&key);
+    if let Some(dir) = g.install_dir.clone() { let _ = tokio::task::spawn_blocking(move || pulse_core::launcher::stop_in(&dir)).await; }
+    let _ = p.app.emit("game:state", json!({ "key": key, "state": "idle" }));
+    Ok(true)
+}
+
+/// Anti-triche qui refuse le jeu (« client de jeu non reconnu ») : le jeu n'est pas à la bonne version ou
+/// ses fichiers sont abîmés. Pulse le répare et le met à jour tout seul, puis le relance.
+fn watch_eac(p: Arc<Pulse>, g: Game) {
+    let Some(product) = p.legendary.prereq(&g.store_id).and_then(|(_, args, _)| args.split_whitespace().nth(1).map(String::from)) else { return };
+    let Some(base) = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("EasyAntiCheat").join(&product)) else { return };
+    let since = std::time::SystemTime::now();
+    tokio::spawn(async move {
+        for _ in 0..30 {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let Ok(dirs) = std::fs::read_dir(&base) else { continue };
+            for d in dirs.flatten() {
+                let log = d.path().join("anticheatlauncher.log");
+                let fresh = std::fs::metadata(&log).and_then(|m| m.modified()).map(|t| t > since).unwrap_or(false);
+                if !fresh { continue; }
+                let text = std::fs::read_to_string(&log).unwrap_or_default();
+                if text.contains("Launcher finished with: 301") { return; }
+                if text.contains("Launcher finished with: 210") || text.contains("finished with: 2") && text.contains("Terminating with: 2") {
+                    log_to(&p.data_dir, &format!("anti-triche {} : jeu non reconnu → réparation", g.store_id));
+                    p.runner.forget(&g.key);
+                    let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" }));
+                    if UPDATE_FAILED.lock().unwrap().contains(&g.key) { return; }
+                    UPDATE_FAILED.lock().unwrap().insert(g.key.clone());
+                    if let Some(dir) = g.install_dir.clone().map(PathBuf::from) {
+                        LAUNCH_AFTER.lock().unwrap().insert(g.key.clone());
+                        p.library.updates.lock().unwrap().insert(g.key.clone());
+                        let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0, "update": true, "via": "epic", "note": "L'anti-triche ne reconnaît pas cette version : Pulse répare et met à jour le jeu, puis le relance" } }));
+                        if !p.epic_jobs.lock().unwrap().contains_key(&g.key) { start_epic_job(p.clone(), g.clone(), dir, true); }
+                    }
+                    return;
+                }
+            }
+        }
+    });
+}
 
 /// Lancement par le launcher Epic (Fortnite, ou si Legendary échoue).
 fn launch_via_egl(p: &Pulse, g: &Game) {
@@ -1686,7 +1733,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_first, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .build(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer")

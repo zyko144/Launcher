@@ -84,6 +84,63 @@ pub fn running_in(dir: &str) -> bool {
     exe_paths().iter().any(|e| e.to_lowercase().replace('/', "\\").starts_with(&d))
 }
 
+/// Le JEU lui-même tourne (pas son lanceur, l'anti-triche ou le rapport de plantage).
+pub fn game_running_in(dir: &str) -> bool {
+    let d = dir.to_lowercase().replace('/', "\\");
+    let d = if d.ends_with('\\') { d } else { format!("{d}\\") };
+    exe_paths().iter().map(|e| e.to_lowercase().replace('/', "\\")).filter(|e| e.starts_with(&d)).any(|e| {
+        let name = e.rsplit('\\').next().unwrap_or("").to_string();
+        !["launcher", "easyanticheat", "start_protected", "crash", "eac", "setup", "redist", "unins", "updater", "helper"].iter().any(|x| name.contains(x))
+    })
+}
+
+/// Ferme les programmes du jeu (fenêtres fermées proprement, puis arrêt si besoin).
+#[cfg(windows)]
+pub fn stop_in(dir: &str) {
+    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+    let d = dir.to_lowercase().replace('/', "\\");
+    let d = if d.ends_with('\\') { d } else { format!("{d}\\") };
+    let mut pids: Vec<u32> = vec![];
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE { return; }
+        let mut pe: PROCESSENTRY32W = std::mem::zeroed();
+        pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut pe) != 0;
+        while ok {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pe.th32ProcessID);
+            if !h.is_null() {
+                let mut buf = [0u16; 1024];
+                let mut len = buf.len() as u32;
+                if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 && String::from_utf16_lossy(&buf[..len as usize]).to_lowercase().replace('/', "\\").starts_with(&d) { pids.push(pe.th32ProcessID); }
+                CloseHandle(h);
+            }
+            ok = Process32NextW(snap, &mut pe) != 0;
+        }
+        CloseHandle(snap);
+        unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+            let pids = &*(l as *const Vec<u32>);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            if pids.contains(&pid) { PostMessageW(h, WM_CLOSE, 0, 0); }
+            1
+        }
+        EnumWindows(Some(each), &pids as *const Vec<u32> as LPARAM);
+    }
+    std::thread::sleep(Duration::from_secs(4));
+    unsafe {
+        for pid in pids {
+            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if !h.is_null() { TerminateProcess(h, 0); CloseHandle(h); }
+        }
+    }
+}
+#[cfg(not(windows))]
+pub fn stop_in(_dir: &str) {}
+
 #[cfg(windows)]
 fn exe_paths() -> Vec<String> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -313,6 +370,8 @@ impl Runner {
 
     /// Le jeu tourne quand un programme de son dossier est ouvert ; le temps est compté jusqu'à sa fermeture.
     pub fn any_running(&self) -> bool { !self.sessions.lock().unwrap().is_empty() }
+    /// Le suivi de ce jeu s'arrête (bouton « Arrêter » de Pulse).
+    pub fn forget(&self, key: &str) -> bool { self.sessions.lock().unwrap().remove(key) }
 
     pub fn track(self: &Arc<Self>, g: Game) {
         let me = self.clone();
@@ -328,20 +387,22 @@ impl Runner {
             let mut gone = 0;
             loop {
                 let d = dir.clone();
-                let running = tokio::task::spawn_blocking(move || running_in(&d)).await.unwrap_or(false);
+                // Arrêté depuis Pulse : fin du suivi.
+                if !me.sessions.lock().unwrap().contains(&g.key) { return; }
+                let running = tokio::task::spawn_blocking(move || game_running_in(&d)).await.unwrap_or(false);
                 match (start, running) {
                     (None, true) => { start = Some(Instant::now()); (me.on_state)(&g.key, "running"); }
                     (None, false) => {
                         tries += 1;
                         // Rien n'a démarré au bout de 2 minutes : le lancement a échoué.
                         // (mise à jour de Steam avant le jeu, anti-triche, shaders… : jusqu'à 6 min)
-                        if tries > 72 { me.sessions.lock().unwrap().remove(&g.key); (me.on_state)(&g.key, "failed"); return; }
+                        if tries > 40 { me.sessions.lock().unwrap().remove(&g.key); (me.on_state)(&g.key, "failed"); return; }
                     }
                     // Fermé pour de vrai (deux relevés de suite : un relais de l'anti-triche ne coupe pas la session).
                     (Some(s), false) => { gone += 1; if gone >= 2 { (me.on_session)(&g.key, ((s.elapsed().as_secs() + 30) / 60).max(1)); break; } }
                     (Some(_), true) => { gone = 0; }
                 }
-                tokio::time::sleep(Duration::from_secs(if start.is_some() { 10 } else { 5 })).await;
+                tokio::time::sleep(Duration::from_secs(3)).await;
             }
             me.sessions.lock().unwrap().remove(&g.key);
             (me.on_state)(&g.key, "idle");
