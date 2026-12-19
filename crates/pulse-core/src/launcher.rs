@@ -47,6 +47,28 @@ pub fn processes_light() -> System {
     s
 }
 
+/// Octets écrits sur le disque depuis son démarrage par un programme (pid, total). Lecture « limitée » seulement.
+/// Sert à suivre un téléchargement du client Steam, qui n'écrit sa progression dans ses fichiers que rarement.
+#[cfg(windows)]
+pub fn io_written(image: &str) -> Option<(u32, u64)> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{GetProcessIoCounters, OpenProcess, IO_COUNTERS, PROCESS_QUERY_LIMITED_INFORMATION};
+    let image = image.to_lowercase();
+    let s = processes_light();
+    let (pid, _) = s.processes().iter().find(|(_, p)| p.name().to_string_lossy().to_lowercase() == image)?;
+    let pid = pid.as_u32();
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() { return None; }
+        let mut io: IO_COUNTERS = std::mem::zeroed();
+        let ok = GetProcessIoCounters(h, &mut io) != 0;
+        CloseHandle(h);
+        if ok { Some((pid, io.WriteTransferCount)) } else { None }
+    }
+}
+#[cfg(not(windows))]
+pub fn io_written(_image: &str) -> Option<(u32, u64)> { None }
+
 pub fn is_running(image: &str) -> bool {
     let s = processes_light();
     let image = image.to_lowercase();

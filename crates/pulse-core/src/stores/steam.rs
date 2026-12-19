@@ -137,7 +137,8 @@ pub fn scan(over: Option<&Path>, accounts: &[String], extra_libraries: &[PathBuf
 }
 
 /// Progression d'une installation lue dans appmanifest_<id>.acf : (terminé, octets reçus, octets à recevoir).
-pub fn install_state(steam: &Path, app_id: &str) -> Option<(bool, u64, u64)> {
+/// (installé, téléchargé, à télécharger, à écrire sur le disque, écrit) d'après le manifest de Steam.
+pub fn install_state(steam: &Path, app_id: &str) -> Option<(bool, u64, u64, u64, u64)> {
     for lib in library_paths(steam) {
         let f = lib.join("steamapps").join(format!("appmanifest_{app_id}.acf"));
         let Ok(text) = fs::read_to_string(&f) else { continue };
@@ -146,7 +147,9 @@ pub fn install_state(steam: &Path, app_id: &str) -> Option<(bool, u64, u64)> {
         let flags: u64 = st.str("StateFlags").and_then(|s| s.parse().ok()).unwrap_or(0);
         let done: u64 = st.str("BytesDownloaded").and_then(|s| s.parse().ok()).unwrap_or(0);
         let total: u64 = st.str("BytesToDownload").and_then(|s| s.parse().ok()).unwrap_or(0);
-        return Some((flags & 4 != 0 && flags & 1024 == 0, done, total));
+        let stage: u64 = st.str("BytesToStage").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let staged: u64 = st.str("BytesStaged").and_then(|s| s.parse().ok()).unwrap_or(0);
+        return Some((flags & 4 != 0 && flags & 1024 == 0, done, total, stage, staged));
     }
     None
 }

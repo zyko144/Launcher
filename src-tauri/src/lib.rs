@@ -550,8 +550,15 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
     if !p.watching.lock().unwrap().insert(g.key.clone()) { return; }
     tokio::spawn(async move {
         let start = std::time::Instant::now();
+        // Steam n'écrit la progression dans son manifest que rarement : on compte ce qu'il écrit sur le disque.
+        let mut io_last: Option<(u32, u64)> = None;
+        let mut io_est: u64 = 0;
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
+            if let Some((pid, w)) = pulse_core::launcher::io_written("steam.exe") {
+                if let Some((lp, lw)) = io_last { if lp == pid && w >= lw { io_est += w - lw; } }
+                io_last = Some((pid, w));
+            }
             if p.cancelled.lock().unwrap().remove(&g.key) {
                 let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": null }));
                 break;
@@ -560,22 +567,24 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
             let sp = p.library.steam_path.lock().unwrap().clone();
             let Some(sp) = sp else { break };
             match steam::install_state(&sp, &g.store_id) {
-                Some((true, _, _)) => {
+                Some((true, ..)) => {
                     let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": true, "fresh": true } }));
                     p.library.scan().await;
                     break;
                 }
                 // Rien téléchargé : seulement si Steam tourne et ne télécharge aucun autre jeu (sinon : en file d'attente).
-                Some((false, 0, 0)) if !paused && start.elapsed() > Duration::from_secs(300) && pulse_core::launcher::is_running("steam.exe") && !p.library.games.lock().unwrap().iter().any(|x| x.platform == "steam" && x.installing && x.key != g.key) => {
+                Some((false, 0, 0, _, _)) if io_est < 50_000_000 && !paused && start.elapsed() > Duration::from_secs(300) && pulse_core::launcher::is_running("steam.exe") && !p.library.games.lock().unwrap().iter().any(|x| x.platform == "steam" && x.installing && x.key != g.key) => {
                     // Steam n'a jamais commencé : jeu absent du compte connecté. On nettoie pour ne pas rester bloqué.
                     let _ = pulse_core::launcher::cancel_steam_download(&sp, &g.store_id).await;
                     let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Steam ne télécharge pas ce jeu : il n'est pas dans la bibliothèque du compte connecté." } }));
                     p.library.scan().await;
                     break;
                 }
-                Some((false, done, total)) => {
-                    let pct = if total > 0 { (done as f64 / total as f64 * 100.0).min(100.0) } else { 0.0 };
-                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": done, "total": total, "paused": paused } }));
+                Some((false, done, total, stage, staged)) => {
+                    // Sur le disque (décompressé) : ce que Steam a écrit, rapporté à la taille finale du jeu.
+                    let (bytes, all) = if stage > 0 { (staged.max(io_est).min(stage * 99 / 100), stage) } else { (done, total) };
+                    let pct = if all > 0 { (bytes as f64 / all as f64 * 100.0).min(100.0) } else { 0.0 };
+                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": bytes, "total": all, "paused": paused } }));
                 }
                 None if start.elapsed() > Duration::from_secs(300) => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Le téléchargement n'a pas démarré : vérifie ta connexion." } })); break; }
                 None => {}
