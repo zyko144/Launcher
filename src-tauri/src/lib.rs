@@ -42,7 +42,7 @@ struct Pulse {
 
 #[derive(Clone)]
 /// fresh : installation neuve (le dossier peut être supprimé à l'annulation). Jamais pour une mise à jour ou une vérification.
-struct EpicJob { pid: Arc<Mutex<Option<u32>>>, folder: PathBuf, paused: bool, fresh: bool, verify: bool }
+struct EpicJob { pid: Arc<Mutex<Option<u32>>>, folder: PathBuf, paused: bool, fresh: bool, verify: bool, bumped: bool }
 
 type S<'a> = State<'a, Arc<Pulse>>;
 
@@ -284,7 +284,7 @@ fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
     { let mut s = p.store.lock().unwrap(); s.data.epic_pending.insert(g.key.clone(), folder.to_string_lossy().into_owned()); s.save(); }
     let pid = Arc::new(Mutex::new(None));
     let fresh = !verify && !folder.exists() && !p.legendary.is_installed(&g.store_id);
-    p.epic_jobs.lock().unwrap().insert(g.key.clone(), EpicJob { pid: pid.clone(), folder: folder.clone(), paused: false, fresh, verify });
+    p.epic_jobs.lock().unwrap().insert(g.key.clone(), EpicJob { pid: pid.clone(), folder: folder.clone(), paused: false, fresh, verify, bumped: false });
     tokio::spawn(async move {
         let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
         if let Err(e) = p.legendary.ensure(&p.client).await {
@@ -311,12 +311,17 @@ fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
         }
         // Estimation de la taille : même jeu déjà installé ailleurs (Steam…), si Epic ne la donne pas.
         let estimate = g.title.as_deref().map(pulse_core::text::norm_title).and_then(|n| p.library.games.lock().unwrap().iter().filter(|x| x.key != g.key && x.title.as_deref().map(pulse_core::text::norm_title).as_deref() == Some(n.as_str())).filter_map(|x| x.size_bytes).max()).unwrap_or(0);
+        // Un autre téléchargement Epic passe d'abord : affiché « en attente ».
+        if p.legendary.busy() { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0, "queued": true, "via": "epic", "note": "En attente : un autre jeu Epic se télécharge" } })); }
         let r = p.legendary.install(&g.store_id, &folder, &log, estimate, verify, move |pr| {
             if last.elapsed() < Duration::from_millis(700) { return; }
             last = std::time::Instant::now();
-            let _ = app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": pr.pct, "bytes": pr.bytes, "total": pr.total, "speed": pr.speed, "paused": false } }));
+            let _ = app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": pr.pct, "bytes": pr.bytes, "total": pr.total, "speed": pr.speed, "paused": false, "via": "epic" } }));
         }, &pid).await;
         p.library.epic_busy.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        // Téléchargements mis de côté pour celui-ci (« Mettre en premier ») : ils reprennent.
+        let bumped: Vec<(String, PathBuf, bool)> = p.epic_jobs.lock().unwrap().iter_mut().filter(|(k, j)| **k != g.key && j.bumped).map(|(k, j)| { j.bumped = false; (k.clone(), j.folder.clone(), j.verify) }).collect();
+        for (k, folder, v) in bumped { if let Some(x) = p.library.find(&k) { start_epic_job(p.clone(), x, folder, v); } }
         let (paused, cancelled) = { let j = p.epic_jobs.lock().unwrap(); (j.get(&g.key).map(|j| j.paused).unwrap_or(false), !j.contains_key(&g.key)) };
         match r {
             Ok(()) => {
@@ -374,6 +379,32 @@ fn download_pause(p: S<'_>, key: Option<String>, on: bool) -> bool {
     let ok = pulse_core::launcher::set_suspended(if more::steamcmd_busy() { "steamcmd.exe" } else { "steam.exe" }, on);
     *p.paused.lock().unwrap() = on && ok;
     ok
+}
+
+/// « Mettre en premier » : ce téléchargement passe devant les autres, qui reprennent après lui.
+#[tauri::command]
+async fn download_first(p: S<'_>, key: String) -> Result<bool, String> {
+    if p.epic_jobs.lock().unwrap().contains_key(&key) {
+        let others: Vec<(String, Option<u32>)> = p.epic_jobs.lock().unwrap().iter().filter(|(k, j)| **k != key && !j.paused).map(|(k, j)| (k.clone(), *j.pid.lock().unwrap())).collect();
+        for (k, pid) in others {
+            match pid { Some(id) if id != 0 => Legendary::stop(id), _ => { if let Some(j) = p.epic_jobs.lock().unwrap().get(&k) { *j.pid.lock().unwrap() = Some(0); } } }
+            if let Some(j) = p.epic_jobs.lock().unwrap().get_mut(&k) { j.paused = true; j.bumped = true; }
+            let _ = p.app.emit("game:progress", json!({ "key": k, "progress": { "done": false, "pct": 0, "paused": true, "queued": true, "via": "epic", "note": "Reprend après le jeu passé en premier" } }));
+        }
+        return Ok(true);
+    }
+    if more::steamcmd_busy() && more::current().map(|c| c != key).unwrap_or(false) {
+        more::interrupt_for(&key);
+        let p2 = p.inner().clone();
+        tokio::spawn(async move {
+            // Attend que ce jeu ait fini, puis relance ceux mis de côté.
+            for _ in 0..7200 { tokio::time::sleep(Duration::from_secs(3)).await; if more::current().as_deref() == Some(key.as_str()) { break; } }
+            for _ in 0..7200 { tokio::time::sleep(Duration::from_secs(3)).await; if more::current().as_deref() != Some(key.as_str()) { break; } }
+            more::resume_after_play(&p2).await;
+        });
+        return Ok(true);
+    }
+    Err("Steam choisit lui-même l'ordre de ses téléchargements. Pour le choisir dans Pulse, connecte le téléchargeur Steam (Réglages › En jeu).".into())
 }
 
 #[tauri::command]
@@ -573,7 +604,7 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
                     break;
                 }
                 // Rien téléchargé : seulement si Steam tourne et ne télécharge aucun autre jeu (sinon : en file d'attente).
-                Some((false, 0, 0, _, _)) if io_est < 50_000_000 && !paused && start.elapsed() > Duration::from_secs(300) && pulse_core::launcher::is_running("steam.exe") && !p.library.games.lock().unwrap().iter().any(|x| x.platform == "steam" && x.installing && x.key != g.key) => {
+                Some((false, 0, 0, _, _)) if io_est < 50_000_000 && steam::active_download(&sp).is_none() && !paused && start.elapsed() > Duration::from_secs(300) && pulse_core::launcher::is_running("steam.exe") && !p.library.games.lock().unwrap().iter().any(|x| x.platform == "steam" && x.installing && x.key != g.key) => {
                     // Steam n'a jamais commencé : jeu absent du compte connecté. On nettoie pour ne pas rester bloqué.
                     let _ = pulse_core::launcher::cancel_steam_download(&sp, &g.store_id).await;
                     let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Steam ne télécharge pas ce jeu : il n'est pas dans la bibliothèque du compte connecté." } }));
@@ -581,10 +612,16 @@ fn watch_install(p: Arc<Pulse>, g: Game) {
                     break;
                 }
                 Some((false, done, total, stage, staged)) => {
+                    // Steam télécharge un autre jeu d'abord : en attente (le compteur d'écriture n'est pas à lui).
+                    let active = steam::active_download(&sp);
+                    let queued = active.as_ref().map(|a| a != &g.store_id).unwrap_or(false);
+                    if queued { io_est = 0; }
                     // Sur le disque (décompressé) : ce que Steam a écrit, rapporté à la taille finale du jeu.
                     let (bytes, all) = if stage > 0 { (staged.max(io_est).min(stage * 99 / 100), stage) } else { (done, total) };
                     let pct = if all > 0 { (bytes as f64 / all as f64 * 100.0).min(100.0) } else { 0.0 };
-                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": bytes, "total": all, "paused": paused } }));
+                    let other = active.filter(|_| queued).and_then(|a| p.library.find(&format!("steam:{a}"))).and_then(|x| x.title);
+                    let note = if queued { Some(format!("En attente : Steam télécharge d'abord {}", other.unwrap_or_else(|| "un autre jeu".into()))) } else { None };
+                    let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": pct, "bytes": bytes, "total": all, "paused": paused, "queued": queued, "note": note, "via": "steam" } }));
                 }
                 None if start.elapsed() > Duration::from_secs(300) => { let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "error": "Le téléchargement n'a pas démarré : vérifie ta connexion." } })); break; }
                 None => {}
@@ -1621,7 +1658,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
+            library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_first, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
             steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])

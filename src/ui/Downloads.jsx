@@ -5,7 +5,7 @@ import { GameArt } from './GameArt.jsx';
 import { DownloadBar, DownloadControls } from '../pages/Game.jsx';
 
 // Téléchargements en cours : pastille en haut, liste avec barre, Mo, vitesse, pause et arrêt.
-export function Downloads({ items, updates = [], onUpdate, onPause, onCancel, onOpen }) {
+export function Downloads({ items: raw, updates = [], onUpdate, onFirst, onPause, onCancel, onOpen }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -14,6 +14,9 @@ export function Downloads({ items, updates = [], onUpdate, onPause, onCancel, on
     window.addEventListener('mousedown', h);
     return () => window.removeEventListener('mousedown', h);
   }, [open]);
+  // Ordre : celui qui télécharge, puis ceux en attente, puis ceux en pause.
+  const rank = (x) => (x.progress.paused ? 2 : x.progress.queued ? 1 : 0);
+  const items = [...raw].sort((a, b) => rank(a) - rank(b));
   if (!items.length && !updates.length) return null;
   const avg = items.length ? items.reduce((s, x) => s + (x.progress.pct || 0), 0) / items.length : 0;
   const paused = items.length > 0 && items.every((x) => x.progress.paused);
@@ -38,16 +41,19 @@ export function Downloads({ items, updates = [], onUpdate, onPause, onCancel, on
                 ))}
               </>
             )}
-            {items.length > 0 && <span className="g-label">Téléchargements</span>}
-            {items.map(({ game, progress }) => (
+            {items.length > 0 && <span className="g-label">Téléchargements{items.length > 1 ? ` · ${items.length}` : ''}</span>}
+            {items.map(({ game, progress }, i) => (
               <div key={game.key} className="dl-item">
                 <button className="dl-thumb" onClick={() => { setOpen(false); onOpen(game); }} aria-label={game.title}><GameArt game={game} kind="cover" fontSize={7} /></button>
                 <div className="dl-body">
-                  <b>{game.title}{progress.update && <small className="muted"> · mise à jour</small>}</b>
+                  <b>{items.length > 1 && <small className="muted">{i + 1}. </small>}{game.title}{progress.update && <small className="muted"> · mise à jour</small>}{!progress.queued && !progress.paused && items.length > 1 && <small style={{ color: 'var(--accent, #7cf)' }}> · en cours</small>}</b>
                   <DownloadBar progress={progress} />
                   {progress.note && <small className="muted">{progress.note}</small>}
                 </div>
-                <div className="dl-ctl"><DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} /></div>
+                <div className="dl-ctl">
+                  {i > 0 && onFirst && <button className="btn-round glass small" title="Mettre en premier" aria-label={`Mettre ${game.title} en premier`} onClick={() => onFirst(game)}><Icon name="arrowUp" size={14} /></button>}
+                  <DownloadControls progress={progress} onPause={(on) => onPause(on, game)} onCancel={() => onCancel(game)} />
+                </div>
               </div>
             ))}
           </motion.div>

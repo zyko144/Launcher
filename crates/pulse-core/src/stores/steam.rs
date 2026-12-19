@@ -137,6 +137,28 @@ pub fn scan(over: Option<&Path>, accounts: &[String], extra_libraries: &[PathBuf
 }
 
 /// Progression d'une installation lue dans appmanifest_<id>.acf : (terminé, octets reçus, octets à recevoir).
+/// Jeu que le client Steam télécharge en ce moment (lu dans son journal content_log), s'il y en a un.
+pub fn active_download(steam: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(steam.join("logs").join("content_log.txt")).ok()?;
+    let len = f.metadata().ok()?.len();
+    let _ = f.seek(SeekFrom::Start(len.saturating_sub(96 * 1024)));
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let mut active: Option<String> = None;
+    for line in text.lines() {
+        let Some(rest) = line.split("AppID ").nth(1) else { continue };
+        let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if id.is_empty() { continue; }
+        if let Some(state) = rest.split("App update changed : ").nth(1) {
+            if state.contains("Downloading") || state.contains("Staging") || state.contains("Preallocating") || state.contains("Reconfiguring") || state.contains("Verifying") { active = Some(id); }
+            else if state.trim().starts_with("None") && active.as_deref() == Some(id.as_str()) { active = None; }
+        }
+    }
+    active
+}
+
 /// (installé, téléchargé, à télécharger, à écrire sur le disque, écrit) d'après le manifest de Steam.
 pub fn install_state(steam: &Path, app_id: &str) -> Option<(bool, u64, u64, u64, u64)> {
     for lib in library_paths(steam) {

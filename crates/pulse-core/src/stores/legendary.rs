@@ -22,6 +22,8 @@ impl Legendary {
     pub fn new(tools: &Path, config: &Path) -> Self { Legendary { exe: tools.join("legendary.exe"), config: config.to_path_buf(), lock: Default::default() } }
 
     pub fn available(&self) -> bool { self.exe.exists() }
+    /// Une commande Legendary (téléchargement…) est déjà en cours : les autres attendent leur tour.
+    pub fn busy(&self) -> bool { self.lock.try_lock().is_err() }
 
     /// Télécharge legendary.exe s'il manque.
     pub async fn ensure(&self, client: &reqwest::Client) -> Result<(), String> {
@@ -175,6 +177,8 @@ impl Legendary {
         if disk_total == 0 { disk_total = estimate; }
         if let Some(f) = logf.as_mut() { let _ = writeln!(f, "taille : {dl_total} à télécharger, {disk_total} sur le disque"); }
         let _g = self.lock.lock().await;
+        // Mis de côté pendant son attente (« Mettre en premier » sur un autre jeu) : il ne démarre pas.
+        if *pid.lock().unwrap() == Some(0) { return Err("paused".into()); }
         let repair = force_repair || needs_repair(&self.config, app);
         if repair { if let Some(f) = logf.as_mut() { let _ = writeln!(f, "installation incomplète : réparation"); } }
         let mut args = vec!["-y", "-v", "install", app, "--game-folder", folder_s.as_str(), "--skip-sdl"];
@@ -288,6 +292,7 @@ impl Legendary {
 
     /// Arrête un téléchargement (avec les processus qu'il a lancés). Il reprendra où il en était.
     pub fn stop(pid: u32) {
+        if pid == 0 { return; }
         let mut c = std::process::Command::new("taskkill");
         c.args(["/PID", &pid.to_string(), "/T", "/F"]);
         #[cfg(windows)]

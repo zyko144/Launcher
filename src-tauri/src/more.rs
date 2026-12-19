@@ -399,6 +399,14 @@ pub fn before_steam_launch(key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Le téléchargement en cours est arrêté proprement (il reprendra) pour laisser passer un autre jeu.
+pub fn interrupt_for(_key: &str) {
+    if CURRENT.lock().unwrap().is_none() { return; }
+    INTERRUPTED.store(true, std::sync::atomic::Ordering::SeqCst);
+    pulse_core::launcher::set_suspended("steamcmd.exe", false);
+    steamcmd_stop();
+}
+
 /// Plus aucun jeu ne tourne : les téléchargements arrêtés reprennent.
 pub async fn resume_after_play(p: &Pulse) {
     if !RESUME.swap(false, std::sync::atomic::Ordering::SeqCst) { return; }
