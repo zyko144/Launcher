@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform, useMotionValueEvent } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { api } from '../api.js';
+import { playtime } from '../format.js';
 import { simpleError } from '../errors.js';
 
 const ease = [0.22, 1, 0.36, 1];
@@ -10,7 +11,7 @@ const num = (n) => (n == null ? null : n.toLocaleString('fr-FR', { notation: n >
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : null);
 
 // Fiche d'un jeu Roblox : image en grand et bouton Jouer, puis description, avis et chiffres en défilant.
-export function RobloxGame({ item, dim, back, flash }) {
+export function RobloxGame({ item, mine, state, dim, back, flash, onFavorite }) {
   const ref = useRef(null);
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
@@ -49,6 +50,7 @@ export function RobloxGame({ item, dim, back, flash }) {
           <div className="eyebrow">Roblox{g.creator ? ` · ${g.creator}` : ''}</div>
           <h1 className="hero-title long rbx-name">{g.name}</h1>
           <div className="hero-meta">
+            {mine && mine.playtime > 0 && <span className="chip"><b>{playtime(mine.playtime)}</b>de jeu</span>}
             {g.players != null && <span className="chip"><i className="rbx-dot" style={{ margin: 0 }} /><b>{num(g.players)}</b>en jeu</span>}
             {pct != null && <span className="chip"><b>{pct} %</b>de likes</span>}
             {d && d.visits != null && <span className="chip"><b>{num(d.visits)}</b>visites</span>}
@@ -56,7 +58,9 @@ export function RobloxGame({ item, dim, back, flash }) {
             {d && d.price > 0 && <span className="chip">Payant · {num(d.price)} Robux</span>}
           </div>
           <div className="hero-actions">
-            <button className="btn-play" onClick={play} disabled={starting || !!prog}><Icon name={starting || prog ? 'loader' : 'play'} size={15} className={starting || prog ? 'spin' : undefined} />{prog ? 'Préparation…' : starting ? 'Lancement…' : 'Jouer'}</button>
+            <button className="btn-play" onClick={play} disabled={starting || !!prog || state === 'running'}><Icon name={starting || prog ? 'loader' : state === 'running' ? 'check' : 'play'} size={15} className={starting || prog ? 'spin' : undefined} />{prog ? 'Préparation…' : starting ? 'Lancement…' : state === 'running' ? 'En jeu' : 'Jouer'}</button>
+            {state === 'running' && <button className="btn-round glass" title="Fermer le jeu" aria-label="Fermer le jeu" onClick={() => api.gameStop(`roblox:${item.universeId}`)}><Icon name="close" size={16} /></button>}
+            {mine && <button className={`btn-round glass ${mine.favorite ? 'on' : ''}`} onClick={() => onFavorite(mine)} aria-label={mine.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name={mine.favorite ? 'starFill' : 'star'} /></button>}
           </div>
           {prog && <div className="rbx-dl">{prog.label}<div className="rbx-progress"><motion.i animate={{ width: `${prog.pct || 0}%` }} transition={{ duration: 0.4, ease }} /></div></div>}
         </div>

@@ -62,7 +62,7 @@ pub fn discord_set(app_id: &str, g: &Game, image: Option<String>) {
     let Some(c) = slot.as_mut() else { return };
     let title = g.title.clone().unwrap_or_default();
     let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let store = match g.platform.as_str() { "steam" => "Steam", "epic" => "Epic Games", "gog" => "GOG", "ea" => "EA", "ubisoft" => "Ubisoft", "rockstar" => "Rockstar", "battlenet" => "Battle.net", "riot" => "Riot", _ => "PC" };
+    let store = match g.platform.as_str() { "steam" => "Steam", "epic" => "Epic Games", "gog" => "GOG", "ea" => "EA", "ubisoft" => "Ubisoft", "rockstar" => "Rockstar", "battlenet" => "Battle.net", "riot" => "Riot", "roblox" => "Roblox", _ => "PC" };
     let state = format!("via Pulse · {store}");
     let mut assets = activity::Assets::new().large_text(&title);
     if let Some(img) = image.as_deref() { assets = assets.large_image(img); }

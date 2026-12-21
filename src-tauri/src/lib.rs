@@ -78,7 +78,10 @@ async fn library_rescan(p: S<'_>) -> Result<LibraryView, String> {
     Ok(p.library.view())
 }
 
-fn find(p: &Pulse, key: &str) -> Result<Game, String> { p.library.find(key).ok_or_else(|| "Jeu introuvable.".to_string()) }
+/// Jeux Roblox en cours (ils ne viennent d'aucune boutique du PC).
+static RBX: Mutex<Vec<Game>> = Mutex::new(Vec::new());
+fn find_any(p: &Pulse, key: &str) -> Option<Game> { p.library.find(key).or_else(|| RBX.lock().unwrap().iter().find(|g| g.key == key).cloned()) }
+fn find(p: &Pulse, key: &str) -> Result<Game, String> { find_any(p, key).ok_or_else(|| "Jeu introuvable.".to_string()) }
 
 #[tauri::command]
 async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
@@ -1280,10 +1283,42 @@ async fn roblox_play(p: S<'_>, place_id: Option<u64>) -> Result<bool, String> {
     let app = p.app.clone();
     let exe = r.ensure(&move |pct, label| { let _ = app.emit("roblox:progress", json!({ "pct": pct, "label": label })); }).await;
     let _ = p.app.emit("roblox:progress", json!({ "done": true }));
-    r.launch(&exe?, place_id)?;
-    if let Some(id) = place_id { r.remember(id); }
+    let exe = exe?;
+    r.launch(&exe, place_id)?;
+    if let Some(id) = place_id {
+        r.remember(id);
+        // Suivi comme les autres jeux : temps de jeu, statistiques, mode jeu et statut Discord.
+        let p = p.inner().clone();
+        tokio::spawn(async move {
+            let Some(j) = r.keep(id).await else { return };
+            let g = Game {
+                key: format!("roblox:{}", j.universe_id), platform: "roblox".into(), store_id: j.place_id.to_string(), title: Some(j.name.clone()), installed: true,
+                install_dir: exe.parent().map(|d| d.to_string_lossy().into_owned()),
+                remote_art: Some(pulse_core::model::RemoteArt { hero: j.image.clone(), ..Default::default() }), ..Default::default()
+            };
+            { let mut l = RBX.lock().unwrap(); l.retain(|x| x.key != g.key); l.push(g.clone()); }
+            if !p.runner.playing(&g.key) { p.runner.finish("roblox:"); }
+            p.store.lock().unwrap().mark_played(&g.key);
+            let _ = p.app.emit("roblox:library", json!(roblox_view(&p)));
+            p.runner.track(g);
+        });
+    }
     Ok(true)
 }
+
+/// Jeux Roblox joués depuis Pulse, avec leur temps de jeu.
+fn roblox_view(p: &Pulse) -> Vec<Value> {
+    let list = roblox(p).library();
+    let s = p.store.lock().unwrap();
+    list.into_iter().map(|g| {
+        let key = format!("roblox:{}", g.universe_id);
+        json!({ "placeId": g.place_id, "universeId": g.universe_id, "name": g.name, "image": g.image, "creator": g.creator,
+            "playtime": s.data.pulse_minutes.get(&key).copied().unwrap_or(0), "lastPlayed": s.data.last_played.get(&key), "favorite": s.data.favorites.contains_key(&key), "key": key })
+    }).collect()
+}
+
+#[tauri::command]
+fn roblox_library(p: S<'_>) -> Vec<Value> { roblox_view(&p) }
 
 #[tauri::command]
 async fn roblox_detail(p: S<'_>, universe_id: u64) -> Result<Value, String> {
@@ -1749,6 +1784,7 @@ pub fn run() {
                 Arc::new(move |key, minutes| {
                     store_s.lock().unwrap().add_session(key, minutes);
                     let _ = h2.emit("game:session", json!({ "key": key, "minutes": minutes }));
+                    if key.starts_with("roblox:") { if let Some(p) = h2.try_state::<Arc<Pulse>>() { let _ = h2.emit("roblox:library", json!(roblox_view(&p))); } }
                     upd_s.notify_one();
                 }),
             );
@@ -1760,7 +1796,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     let mut playing: HashSet<String> = HashSet::new();
                     while let Some((key, state)) = state_rx.recv().await {
-                        let g = p.library.find(&key);
+                        let g = find_any(&p, &key);
                         let s = p.store.lock().unwrap().data.settings.clone();
                         match state.as_str() {
                             "running" => {
@@ -1912,7 +1948,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_first, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, settings_export, settings_import, boot_ok, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, roblox_status, roblox_games, roblox_play, roblox_detail, roblox_recent, roblox_account, roblox_connect, roblox_disconnect, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, play_stats, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, roblox_status, roblox_games, roblox_play, roblox_detail, roblox_library, roblox_recent, roblox_account, roblox_connect, roblox_disconnect, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, play_stats, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .build(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer")

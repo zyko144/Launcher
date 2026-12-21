@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { api } from '../api.js';
+import { smartStore } from '../search.js';
 import { simpleError } from '../errors.js';
 
 const ease = [0.22, 1, 0.36, 1];
@@ -70,7 +71,7 @@ function Compare() {
               {shops.map((s, i) => (
                 <motion.button key={s.shop + s.url} className={'cmp-row' + (i === 0 ? ' best' : '')} onClick={() => api.openExternal(s.url)}
                   initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: Math.min(i, 12) * 0.03, ease }}>
-                  <div className="cmp-shop"><b>{s.shop}</b><span className="cmp-host">{(() => { try { return new URL(s.url).hostname.replace(/^www\./, ''); } catch { return ''; } })()}</span>{i === 0 ? <small>Meilleur prix</small> : s.reseller ? <small>Revendeur de clés</small> : null}</div>
+                  <div className="cmp-shop"><b>{s.shop}</b><span className="cmp-host">{(() => { try { return new URL(s.url).hostname.replace(/^www\./, ''); } catch { return ''; } })()}</span>{i === 0 ? <small>Meilleur prix</small> : s.reseller ? <small>Revendeur de clés</small> : null}{(data.mixed || s.activation) && <span className="cmp-tags">{data.mixed && <i>{s.edition || 'Édition de base'}</i>}{s.activation && <i>Clé {s.activation}</i>}</span>}</div>
                   <div className="cmp-bar"><motion.i initial={{ width: 0 }} animate={{ width: `${(s.price / max) * 100}%` }} transition={{ duration: 0.7, delay: 0.1 + Math.min(i, 12) * 0.03, ease }} /></div>
                   <div className="cmp-price">
                     {s.cut > 0 && <em>-{s.cut} %</em>}
@@ -88,6 +89,7 @@ function Compare() {
               <div>{data.suggestions.map((g) => <button key={g.title} onClick={() => setQ(g.title)}>{g.image && <img src={g.image} alt="" loading="lazy" />}{g.title}</button>)}</div>
             </div>
           )}
+          {data.mixed && <p className="cmp-warn"><Icon name="info" size={15} />Les boutiques ne vendent pas toutes la même édition : regarde l'étiquette avant d'acheter.</p>}
           <p className="cmp-note">Prix en euros, mis à jour toutes les 30 minutes. « Acheter » ouvre la page du jeu sur la boutique. Une clé achetée ailleurs s'active sur la boutique indiquée (Steam, Epic…), puis le jeu apparaît dans Pulse.</p>
         </>
       )}
@@ -103,12 +105,14 @@ export function Store({ games, openStoreGame }) {
   const [results, setResults] = useState(null);
   const [tab, setTab] = useState('shop');
   const timer = useRef(null);
+  const seq = useRef(0);
   const owned = new Map(games.filter((g) => g.platform === 'steam').map((g) => [g.key.split(':')[1], g]));
   useEffect(() => { api.storeFeatured().then(setRows).catch((e) => setErr(simpleError(e))); }, []);
   useEffect(() => {
     clearTimeout(timer.current);
+    const n = ++seq.current;
     if (q.trim().length < 2) { setResults(null); return; }
-    timer.current = setTimeout(() => { api.storeSearch(q.trim()).then(setResults).catch((e) => setErr(simpleError(e))); }, 300);
+    timer.current = setTimeout(() => { smartStore(q.trim()).then((r) => { if (n === seq.current) { setErr(null); setResults(r); } }).catch((e) => { if (n === seq.current) setErr(simpleError(e)); }); }, 300);
   }, [q]);
 
   const card = (it, i) => {

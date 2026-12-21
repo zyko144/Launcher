@@ -1,21 +1,20 @@
 import { useMemo, useState } from 'react';
 import { motion, LayoutGroup } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
+import { smartFilter } from '../search.js';
 import { GameArt } from '../ui/GameArt.jsx';
 import { platformName, playtime, PLATFORMS } from '../format.js';
 
-const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, filter, setFilter, embedded, progress = {} }) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('recent');
   const list = useMemo(() => {
-    const t = fold(q.trim());
-    let l = games.filter((g) => {
+    let l = smartFilter(games, q, (g) => g.title).filter((g) => {
       if (filter === 'installed' && !g.installed) return false;
       if (filter === 'favorites' && !g.favorite) return false;
       if (PLATFORMS[filter] && g.platform !== filter && !g.alsoOn.includes(filter)) return false;
-      return !t || fold(g.title).includes(t);
+      return true;
     });
     if (sort === 'az') l = [...l].sort((a, b) => a.title.localeCompare(b.title, 'fr'));
     if (sort === 'time') l = [...l].sort((a, b) => b.playtime - a.playtime);

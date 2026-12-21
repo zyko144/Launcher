@@ -696,3 +696,8 @@ small.online { color: #57cbde !important; }
 .rail-shops button { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--neon) 55%, transparent)); transition: filter 0.2s, transform 0.2s var(--ease); }
 .rail-shops button:hover, .rail-shops button:focus-visible, .rail-shops button.on { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--neon) 60%, transparent)) drop-shadow(0 0 5px color-mix(in srgb, var(--neon) 50%, transparent)); transform: scale(1.12); }
 .brand-logo { display: inline-block; flex-shrink: 0; background: currentColor; }
+
+.p-rbx { width: 18px; height: 18px; }
+.cmp-tags { order: 4; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.cmp-tags i { font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.09); color: rgba(255, 255, 255, 0.8); }
+.cmp-warn { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; font-size: 13px; color: #ffd39a; }

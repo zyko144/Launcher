@@ -94,9 +94,16 @@ export default function App() {
   const dim = useMotionValue(0);
   const feedScroll = useRef(null);
   const gamesRef = useRef([]);
-  gamesRef.current = lib.games;
-
-  const games = lib.games;
+  // Jeux Roblox déjà lancés depuis Pulse : ils comptent comme les autres (recherche, accueil, bibliothèque, statistiques).
+  const [rbx, setRbx] = useState([]);
+  useEffect(() => {
+    const view = (l) => setRbx((l || []).map((g) => ({ ...g, title: g.name, platform: 'roblox', alsoOn: [], variants: [], installed: true, canLaunch: true, owned: null, tracked: 0, art: { cover: null, hero: g.image, logo: null, checked: true } })));
+    if (!api.robloxLibrary) return undefined;
+    api.robloxLibrary().then(view).catch(() => {});
+    return api.onRobloxLibrary(view);
+  }, []);
+  const games = useMemo(() => (rbx.length ? [...lib.games, ...rbx].sort((a, b) => String(b.lastPlayed || '').localeCompare(String(a.lastPlayed || ''))) : lib.games), [lib.games, rbx]);
+  gamesRef.current = games;
   // Chaque copie d'un jeu (Steam, Epic…) mène à la même carte : changer de boutique ne change pas de jeu affiché.
   const byKey = useMemo(() => {
     const m = new Map();
@@ -206,7 +213,7 @@ export default function App() {
   const sync = useCallback(async () => {
     if (!session) return;
     setSyncing(true);
-    try { await pushLibrary(session.user.id, gamesRef.current); } catch {}
+    try { await pushLibrary(session.user.id, gamesRef.current.filter((g) => g.platform !== 'roblox')); } catch {}
     setSyncing(false);
   }, [session]);
   const syncRef = useRef(sync);
@@ -235,7 +242,8 @@ export default function App() {
 
   // Couleur d'accent du jeu affiché
   const inFeed = page === 'home' || page === 'library';
-  const shown = page === 'game' ? current : inFeed && section === 'library' ? byKey.get(previewKey) || focus || games[0] : focus || [...games].sort((a, b) => b.playtime - a.playtime).find((g) => g.playtime > 0) || games.find((g) => g.lastPlayed) || games[0];
+  const rbxShown = page === 'robloxgame' && rbxGame ? { key: `roblox:${rbxGame.universeId}`, art: { hero: rbxGame.image } } : null;
+  const shown = rbxShown || page === 'game' ? rbxShown || current : inFeed && section === 'library' ? byKey.get(previewKey) || focus || games[0] : focus || [...games].sort((a, b) => b.playtime - a.playtime).find((g) => g.playtime > 0) || games.find((g) => g.lastPlayed) || games[0];
 
   // Flou du fond : suit le défilement dans l'accueil, plein dans les réglages, net sur la fiche d'un jeu.
   useEffect(() => {
@@ -252,7 +260,7 @@ export default function App() {
     const h = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => (p == null ? '' : null)); }
       else if (e.key === 'Escape' && page === 'game' && palette == null) setPage('library');
-      else if (e.key === 'Escape' && page === 'robloxgame' && palette == null) setPage('roblox');
+      else if (e.key === 'Escape' && page === 'robloxgame' && palette == null) backRoblox();
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -275,7 +283,7 @@ export default function App() {
   const play = async (g) => {
     setFocusKey(g.key);
     setFailures((f) => ({ ...f, [g.key]: null }));
-    try { await api.launch(g.key); flash(`${g.title} se lance…`); }
+    try { await (g.platform === 'roblox' ? api.robloxPlay(g.placeId) : api.launch(g.key)); flash(`${g.title} se lance…`); }
     catch (e) {
       // Mise à jour lancée avant le jeu : ce n'est pas une erreur.
       const raw = String((e && e.message) || e || '');
@@ -335,11 +343,16 @@ export default function App() {
   // Favori : affiché tout de suite, enregistré ensuite.
   const favorite = (g) => {
     const on = !g.favorite;
-    setLib((l) => ({ ...l, games: l.games.map((x) => (x.key === g.key ? { ...x, favorite: on } : x)) }));
+    const mark = (l) => l.map((x) => (x.key === g.key ? { ...x, favorite: on } : x));
+    if (g.platform === 'roblox') setRbx(mark); else setLib((l) => ({ ...l, games: mark(l.games) }));
     api.setFavorite(g.key, on).catch(() => {});
     if (session) setTimeout(() => syncRef.current(), 400);
   };
-  const openGame = (g) => { lastGame.current = g; setGameKey(g.key); setPage('game'); };
+  // Fiche d'un jeu Roblox ; « Retour » ramène là d'où on vient.
+  const rbxFrom = useRef('roblox');
+  const openRoblox = (g) => { rbxFrom.current = page === 'robloxgame' ? rbxFrom.current : page; setRbxGame(g); setPage('robloxgame'); };
+  const backRoblox = () => setPage(['home', 'library', 'stats', 'store'].includes(rbxFrom.current) ? rbxFrom.current : 'roblox');
+  const openGame = (g) => { if (g.platform === 'roblox') { openRoblox({ ...g, name: g.title }); return; } lastGame.current = g; setGameKey(g.key); setPage('game'); };
   const go = (p) => {
     if ((p === 'home' || p === 'library') && inFeed) { setScrollReq({ to: p, t: Date.now() }); setSection(p); return; }
     if (p === 'home' || p === 'library') { feedScroll.current = null; setSection(p); setPage(p); return; }
@@ -403,8 +416,8 @@ export default function App() {
           <Suspense fallback={null}>
           {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
           {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} onStarted={(it) => flash(`${it.name} ajouté à ton compte, téléchargement lancé`)} onError={(m) => flash(simpleError(m))} />}
-          {page === 'roblox' && <Roblox flash={flash} openRobloxGame={(g) => { setRbxGame(g); setPage('robloxgame'); }} />}
-          {page === 'robloxgame' && rbxGame && <RobloxGame item={rbxGame} dim={dim} flash={flash} back={() => setPage('roblox')} />}
+          {page === 'roblox' && <Roblox flash={flash} openRobloxGame={openRoblox} />}
+          {page === 'robloxgame' && rbxGame && <RobloxGame item={rbxGame} mine={byKey.get(`roblox:${rbxGame.universeId}`)} state={states[`roblox:${rbxGame.universeId}`]} dim={dim} flash={flash} back={backRoblox} onFavorite={favorite} />}
           {page === 'stats' && <Stats games={games} openGame={openGame} />}
           {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}
           {page === 'settings' && <Settings key={settingsTab} tab={settingsTab} onGuide={() => setGuide(true)} update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} onProfile={setProfile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
@@ -413,7 +426,7 @@ export default function App() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {palette != null && <Palette games={games} initial={palette} onClose={() => setPalette(null)} onOpenGame={openGame} onPlay={play} go={go} onStore={(it) => { setStoreItem(it); setPage('storegame'); }} />}
+        {palette != null && <Palette games={games} initial={palette} onClose={() => setPalette(null)} onOpenGame={openGame} onPlay={play} go={go} onRoblox={openRoblox} onStore={(it) => { setStoreItem(it); setPage('storegame'); }} />}
       </AnimatePresence>
       <AnimatePresence>
         {steamSetup && !loginOpen && <SteamSetup key="steam-setup" onDone={() => setSteamSetup(false)} />}

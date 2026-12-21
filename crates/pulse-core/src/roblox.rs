@@ -67,7 +67,7 @@ pub fn parse_manifest(text: &str) -> Result<Vec<Package>, String> {
 #[derive(Serialize, Deserialize, Default)]
 struct InstallState { version: String }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RobloxGame { pub place_id: u64, pub universe_id: u64, pub name: String, pub players: u64, pub creator: String, pub image: Option<String> }
 
@@ -338,6 +338,24 @@ impl Roblox {
         h.truncate(50);
         let _ = std::fs::create_dir_all(&self.dir);
         let _ = std::fs::write(self.history_path(), serde_json::to_vec(&h).unwrap_or_default());
+    }
+
+    fn library_path(&self) -> PathBuf { self.dir.join("jeux.json") }
+    /// Jeux lancés depuis Pulse (nom et image gardés sur le PC) : ils font partie de la bibliothèque.
+    pub fn library(&self) -> Vec<RobloxGame> { std::fs::read(self.library_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+
+    /// Fiche courte du jeu lancé, ajoutée à la bibliothèque.
+    pub async fn keep(&self, place_id: u64) -> Option<RobloxGame> {
+        let known = |l: &[RobloxGame]| l.iter().find(|g| g.place_id == place_id).cloned();
+        let mut list = self.library();
+        let fresh = match self.universe_of(place_id).await { Some(u) => self.describe(&[u]).await.ok().and_then(|l| l.into_iter().next()), None => None };
+        let g = fresh.or_else(|| known(&list))?;
+        list.retain(|x| x.universe_id != g.universe_id);
+        list.insert(0, g.clone());
+        list.truncate(200);
+        let _ = std::fs::create_dir_all(&self.dir);
+        let _ = std::fs::write(self.library_path(), serde_json::to_vec(&list).unwrap_or_default());
+        Some(g)
     }
 
     /// Jeux récents, le plus récent en premier, avec l'heure de la dernière partie.

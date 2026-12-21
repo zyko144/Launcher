@@ -2,7 +2,7 @@
 export const PLATFORMS = {
   steam: 'Steam', epic: 'Epic Games', ea: 'EA', rockstar: 'Rockstar', ubisoft: 'Ubisoft', riot: 'Riot', battlenet: 'Battle.net', gog: 'GOG',
 };
-export const platformName = (p) => PLATFORMS[p] || p;
+export const platformName = (p) => (p === 'roblox' ? 'Roblox' : PLATFORMS[p] || p);
 
 export function hashHue(s) {
   let h = 0;

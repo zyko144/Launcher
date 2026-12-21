@@ -89,6 +89,8 @@ const web = {
     return { ...g, description: "Bienvenue ! (Texte d'exemple : dans l'appli, la vraie description vient de Roblox.)\n\nConstruis ta maison, choisis un métier et joue avec tes amis.\n\n- Nouvelles voitures\n- Nouveaux quartiers", visits: 74200000000, favorites: 25300000, likes: 6900000, dislikes: 1100000, maxPlayers: 18, price: null, genre: 'Roleplay', created: '2020-04-21T00:00:00Z', updated: new Date(Date.now() - 2 * 86400000).toISOString(), images: [g.image, g.image, g.image].filter(Boolean) };
   },
   robloxRecent: async () => (await web.robloxGames()).slice(0, 10).map((g, i) => ({ ...g, lastPlayed: new Date(Date.now() - (i * 7 + 1) * 3600000).toISOString() })),
+  robloxLibrary: async () => (await web.robloxGames()).slice(0, 3).map((g, i) => ({ ...g, key: `roblox:${g.universeId}`, playtime: [2840, 610, 95][i], lastPlayed: new Date(Date.now() - (i * 20 + 2) * 3600000).toISOString(), favorite: i === 0 })),
+  onRobloxLibrary: noop,
   robloxAccount: async () => web._rbx || null,
   robloxConnect: async (name) => (web._rbx = { id: 1, name, displayName: name, avatar: null }),
   robloxDisconnect: async () => { web._rbx = null; },
@@ -200,6 +202,8 @@ function tauriApi() {
     robloxPlay: (placeId) => call('roblox_play', { placeId: placeId ?? null }),
     robloxDetail: (universeId) => call('roblox_detail', { universeId }),
     robloxRecent: () => call('roblox_recent'),
+    robloxLibrary: () => call('roblox_library'),
+    onRobloxLibrary: on('roblox:library', (p) => [p]),
     robloxAccount: () => call('roblox_account'),
     robloxConnect: (username) => call('roblox_connect', { username }),
     robloxDisconnect: () => call('roblox_disconnect'),

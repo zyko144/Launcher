@@ -365,10 +365,10 @@ pub fn biggest_exe(dir: &Path) -> Option<PathBuf> {
 pub type StateCb = Arc<dyn Fn(&str, &str) + Send + Sync>;
 pub type SessionCb = Arc<dyn Fn(&str, u64) + Send + Sync>;
 
-pub struct Runner { pub on_state: StateCb, pub on_session: SessionCb, sessions: Mutex<HashSet<String>> }
+pub struct Runner { pub on_state: StateCb, pub on_session: SessionCb, sessions: Mutex<HashSet<String>>, ended: Mutex<HashSet<String>> }
 
 impl Runner {
-    pub fn new(on_state: StateCb, on_session: SessionCb) -> Arc<Self> { Arc::new(Runner { on_state, on_session, sessions: Mutex::new(HashSet::new()) }) }
+    pub fn new(on_state: StateCb, on_session: SessionCb) -> Arc<Self> { Arc::new(Runner { on_state, on_session, sessions: Mutex::new(HashSet::new()), ended: Mutex::new(HashSet::new()) }) }
 
     pub async fn launch(self: &Arc<Self>, g: &Game, steam: Option<&Path>) -> Result<(), String> {
         let l = g.launch.clone().ok_or_else(|| "Ce jeu ne peut pas être lancé depuis Pulse.".to_string())?;
@@ -396,9 +396,16 @@ impl Runner {
     }
 
     /// Le jeu tourne quand un programme de son dossier est ouvert ; le temps est compté jusqu'à sa fermeture.
+    pub fn playing(&self, key: &str) -> bool { self.sessions.lock().unwrap().contains(key) }
     pub fn any_running(&self) -> bool { !self.sessions.lock().unwrap().is_empty() }
     /// Le suivi de ce jeu s'arrête (bouton « Arrêter » de Pulse).
     pub fn forget(&self, key: &str) -> bool { self.sessions.lock().unwrap().remove(key) }
+
+    /// Termine le suivi des jeux d'une famille (« roblox: ») en gardant le temps déjà joué : on vient d'en lancer un autre.
+    pub fn finish(&self, prefix: &str) {
+        let keys: Vec<String> = self.sessions.lock().unwrap().iter().filter(|k| k.starts_with(prefix)).cloned().collect();
+        self.ended.lock().unwrap().extend(keys);
+    }
 
     pub fn track(self: &Arc<Self>, g: Game) {
         let me = self.clone();
@@ -416,6 +423,10 @@ impl Runner {
                 let d = dir.clone();
                 // Arrêté depuis Pulse : fin du suivi.
                 if !me.sessions.lock().unwrap().contains(&g.key) { return; }
+                if me.ended.lock().unwrap().remove(&g.key) {
+                    if let Some(s) = start { (me.on_session)(&g.key, ((s.elapsed().as_secs() + 30) / 60).max(1)); }
+                    break;
+                }
                 let running = tokio::task::spawn_blocking(move || game_running_in(&d)).await.unwrap_or(false);
                 match (start, running) {
                     (None, true) => { start = Some(Instant::now()); (me.on_state)(&g.key, "running"); }
