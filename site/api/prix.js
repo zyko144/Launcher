@@ -17,7 +17,7 @@ const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u
 
 // ---- Recherche intelligente ----
 // Un titre devient une liste de mots comparables : « GTA5 », « gta v » et « Grand Theft Auto V » se rejoignent.
-const ROMAN = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10', xi: '11', xii: '12', xiii: '13', xiv: '14', xv: '15', xvi: '16' };
+const ROMAN = { __proto__: null, i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10', xi: '11', xii: '12', xiii: '13', xiv: '14', xv: '15', xvi: '16' };
 const STOP = new Set(['the', 'of', 'a', 'an', 'and', 'le', 'la', 'les', 'l', 'de', 'du', 'des', 'et', 'jeu', 'pc', 'prix']);
 // Mots d'édition : ils ne changent pas le jeu, seulement la version.
 const EDITION = new Set('edition version amelioree enhanced definitive standard deluxe premium gold ultimate complete goty year remastered remaster special anniversary legendary directors cut digital launch online'.split(' '));
@@ -118,7 +118,7 @@ const best = (list, want, titleOf) => list.map((it, i) => ({ it, s: score(want, 
 const coreOf = (title) => { const t = tokens(title), k = t.filter((w) => !EDITION.has(w)); return k.length ? k : t; };
 // Titre propre à afficher : sans ™ ni ®.
 const clean = (s) => String(s).replace(/[™®©]/g, '').replace(/\s+/g, ' ').trim();
-const toRoman = (t) => { const r = Object.fromEntries(Object.entries(ROMAN).map(([a, b]) => [b, a])); return t.map((w, i) => (i && r[w]) || w); };
+const toRoman = (t) => { const r = Object.assign(Object.create(null), Object.fromEntries(Object.entries(ROMAN).map(([a, b]) => [b, a]))); return t.map((w, i) => (i && r[w]) || w); };
 
 let igLoading = null;
 async function loadIgIndex() {
