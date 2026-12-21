@@ -23,7 +23,7 @@ function Strip({ children }) {
 }
 
 const PRIX = 'https://pulse-launcher.vercel.app/api/prix';
-const eur = (v) => (v == null ? '' : v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }));
+const eur = (v) => (v == null ? '' : v === 0 ? 'Gratuit' : v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }));
 
 // Comparateur : prix actuel d'un jeu sur les boutiques fiables, le moins cher en premier.
 function Compare() {
@@ -55,9 +55,9 @@ function Compare() {
   const max = Math.max(...shops.map((s) => s.regular || s.price), 1);
   return (
     <div className="cmp">
-      <label className="field big cmp-search"><Icon name="search" size={16} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom du jeu, par ex. Hades" aria-label="Comparer les prix d'un jeu" /></label>
+      <label className="field big cmp-search"><Icon name="search" size={16} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom du jeu ou abréviation, par ex. GTA 5" aria-label="Comparer les prix d'un jeu" /></label>
       {err && <div className="fail"><Icon name="info" size={16} />{err}</div>}
-      {!data && !busy && !err && <p className="cmp-hint">Tape un jeu : Pulse compare son prix sur Steam, Epic, GOG, Instant Gaming et d'autres boutiques fiables.</p>}
+      {!data && !busy && !err && <p className="cmp-hint">Tape un jeu, même en abrégé ou avec une faute (gta 5, rdr2, elden rign) : Pulse compare son prix sur Steam, Epic, GOG, Instant Gaming et d'autres boutiques fiables.</p>}
       {busy && !data && <div className="g-skel"><span className="shimmer" /></div>}
       {data && (
         <>
@@ -65,7 +65,7 @@ function Compare() {
             <h2>{data.game ? data.game.title : data.query}</h2>
             {data.cheapest && <span>Le moins cher : <b>{eur(data.cheapest.price)}</b> sur {data.cheapest.shop}</span>}
           </div>
-          {!shops.length ? <div className="empty">Aucun prix trouvé pour ce jeu.</div> : (
+          {!shops.length ? <div className="empty">{data.game ? 'Ce jeu n’est en vente sur aucune des boutiques comparées pour le moment.' : 'Aucun jeu trouvé. Essaie avec un autre mot du titre.'}</div> : (
             <div className="cmp-list">
               {shops.map((s, i) => (
                 <motion.button key={s.shop + s.url} className={'cmp-row' + (i === 0 ? ' best' : '')} onClick={() => api.openExternal(s.url)}
@@ -80,6 +80,12 @@ function Compare() {
                   </div>
                 </motion.button>
               ))}
+            </div>
+          )}
+          {data.suggestions && data.suggestions.length > 0 && (
+            <div className="cmp-sugg">
+              <span>Tu cherches peut-être</span>
+              <div>{data.suggestions.map((g) => <button key={g.title} onClick={() => setQ(g.title)}>{g.image && <img src={g.image} alt="" loading="lazy" />}{g.title}</button>)}</div>
             </div>
           )}
           <p className="cmp-note">Prix en euros, mis à jour toutes les 30 minutes. « Acheter » ouvre la page du jeu sur la boutique. Une clé achetée ailleurs s'active sur la boutique indiquée (Steam, Epic…), puis le jeu apparaît dans Pulse.</p>

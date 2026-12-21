@@ -1,3 +1,6 @@
+import { PlatformIcon } from './PlatformIcon.jsx';
+import { GameArt } from './GameArt.jsx';
+import { PLATFORMS, platformName, playtime } from '../format.js';
 import robloxLogo from '../assets/roblox.png';
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useMotionValue } from 'framer-motion';
@@ -91,7 +94,52 @@ const NAV = [
 
 // Barre de gauche. Clic simple, ou appui maintenu puis glisser : la pastille blanche suit le doigt et on va sur
 // l'onglet en relâchant.
-export function Rail({ page, go }) {
+// Menu au survol d'« Accueil » : les boutiques à gauche, les jeux de la boutique survolée à droite.
+function PlatformMenu({ games, onOpen, onPlay, onPlatform, close }) {
+  const of = (p) => games.filter((g) => g.platform === p || (g.alsoOn || []).includes(p));
+  const list = Object.keys(PLATFORMS).map((p) => ({ p, games: of(p) })).filter((x) => x.games.length);
+  const [sel, setSel] = useState(list[0] && list[0].p);
+  const cur = list.find((x) => x.p === sel) || list[0];
+  if (!cur) return <div className="pm"><div className="pm-empty">Tes jeux apparaîtront ici.</div></div>;
+  const shown = [...cur.games].sort((a, b) => (b.installed - a.installed) || String(b.lastPlayed || '').localeCompare(String(a.lastPlayed || ''))).slice(0, 40);
+  const pick = (f) => () => { close(); f(); };
+  return (
+    <div className="pm">
+      <div className="pm-shops">
+        {list.map(({ p, games: l }) => (
+          <button key={p} className={p === cur.p ? 'on' : ''} onMouseEnter={() => setSel(p)} onFocus={() => setSel(p)} onClick={pick(() => onPlatform(p))}>
+            <PlatformIcon platform={p} size={20} /><b>{platformName(p)}</b><i>{l.length}</i>
+          </button>
+        ))}
+      </div>
+      <div className="pm-games" key={cur.p}>
+        {shown.map((g) => (
+          <div key={g.key} className={'pm-game' + (g.installed ? '' : ' off')}>
+            <button className="pm-open" onClick={pick(() => onOpen(g))}>
+              <span className="pm-art"><GameArt game={g} kind="cover" fontSize={0} /></span>
+              <span><b>{g.title}</b><small>{g.installed ? playtime(g.playtime) : 'Non installé'}</small></span>
+            </button>
+            {g.installed && <button className="pm-play" aria-label={`Jouer à ${g.title}`} onClick={pick(() => onPlay(g))}><Icon name="play" size={12} /></button>}
+          </div>
+        ))}
+        {cur.games.length > shown.length && <button className="pm-all" onClick={pick(() => onPlatform(cur.p))}>Voir les {cur.games.length} jeux</button>}
+      </div>
+    </div>
+  );
+}
+
+export function Rail({ page, go, games = [], onOpen, onPlay, onPlatform }) {
+  const [menu, setMenu] = useState(false);
+  const menuTimer = useRef(null);
+  const hover = (on) => { clearTimeout(menuTimer.current); menuTimer.current = setTimeout(() => setMenu(on), on ? 140 : 240); };
+  const closeMenu = () => { clearTimeout(menuTimer.current); setMenu(false); };
+  useEffect(() => () => clearTimeout(menuTimer.current), []);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const h = (e) => { if (e.key === 'Escape') closeMenu(); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [menu]);
   const active = page === 'game' ? 'library' : page === 'storegame' ? 'store' : page;
   const items = [...NAV, { id: 'settings', icon: 'settings', label: 'Réglages' }];
   const navRef = useRef(null);
@@ -127,6 +175,7 @@ export function Rail({ page, go }) {
     y.jump(cs.length ? Math.min(Math.max(yy, cs[0].c), cs[cs.length - 1].c) : yy);
     dragged.current = true;
     justDragged.current = true;
+    closeMenu();
     setDrag(true); setOver(n && n.id);
   };
   const moveTo = (e) => {
@@ -155,11 +204,12 @@ export function Rail({ page, go }) {
   const btn = (n) => (
     <button key={n.id} ref={(el) => { btnRefs.current[n.id] = el; }}
       className={`rail-btn ${active === n.id && !drag ? 'active' : ''} ${drag && over === n.id ? 'over' : ''}`}
-      onClick={(e) => { if (dragged.current) { e.preventDefault(); dragged.current = false; return; } go(n.id); }}
+      onClick={(e) => { if (dragged.current) { e.preventDefault(); dragged.current = false; return; } closeMenu(); go(n.id); }}
+      {...(n.id === 'home' ? { onMouseEnter: () => { if (!press.current) hover(true); }, onMouseLeave: () => hover(false), 'aria-expanded': menu } : {})}
       aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
       {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1 }} transition={justDragged.current ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34, opacity: { duration: 0 } }} />}
       {n.img ? <img className="rail-img" src={n.img} alt="" /> : <Icon name={n.icon} />}
-      {!drag && <span className="tip">{n.label}</span>}
+      {!drag && !(n.id === 'home' && menu) && <span className="tip">{n.label}</span>}
     </button>
   );
   return (
@@ -171,6 +221,14 @@ export function Rail({ page, go }) {
         )}
       </AnimatePresence>
       {NAV.map(btn)}
+      <AnimatePresence>
+        {menu && !drag && (
+          <motion.div className="pm-wrap" onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)} onPointerDown={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -6, transition: { duration: 0.12 } }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
+            <PlatformMenu games={games} onOpen={onOpen} onPlay={onPlay} onPlatform={onPlatform} close={closeMenu} />
+          </motion.div>
+        )}
+      </AnimatePresence>
       <span className="rail-sep" />
       {btn(items[items.length - 1])}
       {drag && over && <span className="rail-label" style={{ top: (centers().find((c) => c.id === over) || {}).c }}>{items.find((i) => i.id === over).label}</span>}
