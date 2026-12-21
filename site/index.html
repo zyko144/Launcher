@@ -187,6 +187,12 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 .why-body ul { margin: 6px 0; padding-left: 20px; }
 .why-body li { margin: 4px 0; }
 @media (max-width: 860px) { .why { margin: 0 24px 22px; } }
+
+/* Raison de chaque alerte antivirus */
+.reasons { grid-column: 1 / -1; list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 10px; }
+.reasons li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; border-left: 2px solid rgba(255, 69, 58, 0.5); }
+.r-label { color: #ff453a; font-weight: 600; font-size: 14.5px; }
+.r-text { color: var(--gray); font-size: 14px; line-height: 1.45; }
 </style>
 </head>
 <body>
@@ -315,6 +321,14 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mo = (b) => `${(b / 1048576).toFixed(1).replace('.', ',')} Mo`;
 
+// Ce que veut dire le nom d'une détection, en mots simples (d'après les termes utilisés par les antivirus).
+function explain(label) {
+  const l = label.toLowerCase();
+  if (/pua|pup|unwanted|riskware|adware|not-a-virus|hacktool/.test(l)) return 'Classé « programme potentiellement indésirable » : ce n\'est pas un virus. Pulse agit sur d\'autres programmes (fermer Steam, mettre un téléchargement en pause), ce qui peut expliquer ce classement.';
+  if (/\bml\b|machine|\bai\b|score|confidence|unsafe|static|generic|heur|deepinstinct|malicious$/.test(l) || l === 'malicious' || l === 'suspicious') return 'Jugé à risque par une intelligence artificielle, sans qu\'aucun virus précis ne soit trouvé. Fréquent pour un programme récent et pas encore signé.';
+  return 'Détection d\'après le comportement du programme, sans virus précis identifié.';
+}
+
 async function release() {
   for (const tag of ['stable', 'dernier']) {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`, { headers: { Accept: 'application/vnd.github+json' } });
@@ -337,7 +351,14 @@ function render(rel) {
   let clean = 0, total = 0, known = 0;
   const rows = assets.map((a) => {
     // Ligne écrite par la publication automatique : « - Fichier : **0 détection sur 70 antivirus** — [voir l'analyse](lien) ».
-    const line = lines.find((l) => l.includes(a.name) && l.includes('virustotal.com')) || '';
+    const at = lines.findIndex((l) => l.includes(a.name) && l.includes('virustotal.com'));
+    const line = at >= 0 ? lines[at] : '';
+    // Lignes « - Antivirus : `nom de la détection` » juste en dessous : la raison de chaque alerte.
+    const reasons = [];
+    for (let k = at + 1; at >= 0 && k < lines.length && /^\s+-\s/.test(lines[k]); k++) {
+      const r = lines[k].match(/^\s+-\s+(.+?)\s+:\s+`([^`]*)`/);
+      if (r) reasons.push({ engine: r[1], label: r[2] });
+    }
     const m = line.match(/(\d+)\s+détections?\s+sur\s+(\d+)/);
     const engines = ((line.match(/antivirus\*\*\s*\(([^)]+)\)/) || [])[1] || '');
     const hash = (a.digest || '').replace('sha256:', '') || ((lines.find((l) => l.includes(a.name) && /[0-9a-f]{64}/.test(l)) || '').match(/[0-9a-f]{64}/) || [''])[0];
@@ -348,9 +369,11 @@ function render(rel) {
       if (+m[1] === 0) { clean++; verdict = `<span class="verdict"><i></i>0 détection sur ${m[2]} antivirus</span>`; }
       else verdict = `<span class="verdict warn"><i></i>${m[1]} alerte${+m[1] > 1 ? 's' : ''} sur ${m[2]} antivirus${engines ? ` (${esc(engines)})` : ''}</span>`;
     }
+    const why = reasons.length ? `<ul class="reasons">${reasons.map((r) => `<li><span class="r-label">${esc(r.engine)} : ${esc(r.label)}</span><span class="r-text">${esc(explain(r.label))}</span></li>`).join('')}</ul>` : '';
     return `<div class="file">
       <div class="name">${esc(a.name)} <small>· ${mo(a.size)}</small></div>
       ${verdict}
+      ${why}
       <div class="hash"><code title="Empreinte SHA-256">${esc(hash || 'empreinte indisponible')}</code>
         ${hash ? `<button class="link" data-copy="${esc(hash)}">Copier l'empreinte</button>` : ''}
         ${link ? `<a class="link" href="${esc(link)}" target="_blank" rel="noopener">Voir sur VirusTotal ↗</a>` : ''}</div>

@@ -169,6 +169,11 @@ jobs:
               $who = @($j.Results.PSObject.Properties | Where-Object { $_.Value.category -in @('malicious', 'suspicious') } | ForEach-Object { $_.Name })
               $names = if ($who.Count) { " ($($who -join ', '))" } else { '' }
               $lines += "- $($j.Name) : **$bad détection$(if ($bad -gt 1) { "s" }) sur $total antivirus**$names — [voir l'analyse]($link)"
+              # Une ligne par alerte avec le nom exact de la détection (la « raison » donnée par l'antivirus).
+              foreach ($e in @($j.Results.PSObject.Properties | Where-Object { $_.Value.category -in @('malicious', 'suspicious') })) {
+                $label = (($e.Value.result, $e.Value.category | Where-Object { $_ }) | Select-Object -First 1) -replace '[`\r\n]', ''
+                $lines += "  - $($e.Name) : ``$label``"
+              }
             } else {
               $lines += "- $($j.Name) : analyse en cours — [voir l'analyse]($link)"
             }
