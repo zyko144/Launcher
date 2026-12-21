@@ -207,7 +207,7 @@ const cutOf = (price, regular) => (regular && regular > price ? Math.round((1 - 
 async function steamSearch(term) {
   const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&cc=fr&l=french`, { headers: { 'User-Agent': UA } });
   if (!r.ok) throw new Error(`steam ${r.status}`);
-  return ((await r.json()).items || []).filter((x) => x.type === 'app' || !x.type);
+  return ((await r.json()).items || []).filter((x) => (x.type === 'app' || !x.type) && !/hentai|nsfw|\bsex|porn|18\+/i.test(x.name)); // rien pour adultes
 }
 async function steamPrice(it) {
   const row = (price, regular, free) => ({ shop: 'Steam', title: clean(it.name), price, regular, cut: cutOf(price, regular), currency: 'EUR', url: `https://store.steampowered.com/app/${it.id}/`, ...(free ? { free: true } : {}) });
