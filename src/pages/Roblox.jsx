@@ -24,6 +24,7 @@ export function Roblox({ flash }) {
   const [starting, setStarting] = useState(null);
   const [account, setAccount] = useState(undefined);
   const [recent, setRecent] = useState(null);
+  const [broken, setBroken] = useState(() => new Set());
   const [connecting, setConnecting] = useState(false);
   const [pseudo, setPseudo] = useState('');
   const timer = useRef(null);
@@ -70,7 +71,7 @@ export function Roblox({ flash }) {
     <motion.button key={g.universeId} className={'s-card rbx-card' + (starting === g.placeId ? ' on' : '')} onClick={() => play(g)} disabled={!!prog}
       initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: Math.min(i, 12) * 0.03, ease }}>
       <div className="s-img">
-        {g.image ? <img src={g.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : <div className="s-noimg">{g.name}</div>}
+        {g.image && !broken.has(g.universeId) ? <img src={g.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken((b) => new Set(b).add(g.universeId))} /> : <div className="s-noimg">{g.name}</div>}
         <span className="rbx-play">{starting === g.placeId ? <Icon name="loader" size={18} className="spin" /> : <Icon name="play" size={16} />}</span>
       </div>
       <div className="s-info">
