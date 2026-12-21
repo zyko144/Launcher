@@ -123,6 +123,12 @@ const toRoman = (t) => { const r = Object.assign(Object.create(null), Object.fro
 // Jeux très joués absents de Steam ou d'Instant Gaming : seulement pour corriger les fautes de frappe.
 const KNOWN = ['Rocket League', 'Fortnite', 'Minecraft', 'Valorant', 'League of Legends', 'Roblox', 'Genshin Impact', 'Fall Guys', 'World of Warcraft', 'Hearthstone', 'Honkai Star Rail', 'Zenless Zone Zero', 'Escape from Tarkov', 'Teamfight Tactics', 'Alan Wake 2', 'Kingdom Hearts III', 'Trackmania', 'StarCraft II', 'Heroes of the Storm', 'Diablo II Resurrected', 'Warcraft III Reforged'].map((title) => ({ title, t: tokens(title) }));
 
+// Jeux gratuits connus, hors Steam : la page officielle où les prendre.
+const FREE = {
+  'Rocket League': ['Epic Games', 'https://store.epicgames.com/fr/p/rocket-league'], Fortnite: ['Epic Games', 'https://store.epicgames.com/fr/p/fortnite'], 'Fall Guys': ['Epic Games', 'https://store.epicgames.com/fr/p/fall-guys'],
+  Valorant: ['Riot Games', 'https://playvalorant.com/fr-fr/'], 'League of Legends': ['Riot Games', 'https://www.leagueoflegends.com/fr-fr/'], Roblox: ['Roblox', 'https://www.roblox.com/'], 'Genshin Impact': ['HoYoverse', 'https://genshin.hoyoverse.com/fr/'],
+};
+
 let igLoading = null;
 async function loadIgIndex() {
   if (igIndex && Date.now() - igIndexAt < DAY) return igIndex;
@@ -218,7 +224,7 @@ async function gog(q, want) {
   return { shop: 'GOG', title: it.title, price, regular, cut: cutOf(price, regular), currency: it.price.finalMoney.currency || 'EUR', url: it.storeLink || `https://www.gog.com/fr/game/${it.slug}` };
 }
 
-const EPIC_Q = `query s($k:String,$c:String!){Catalog{searchStore(keywords:$k,country:$c,locale:"fr",category:"games/edition/base|games/edition",count:10){elements{title effectiveDate productSlug urlSlug offerMappings{pageSlug pageType} catalogNs{mappings(pageType:"productHome"){pageSlug}} price(country:$c){totalPrice{discountPrice originalPrice currencyCode currencyInfo{decimals}}}}}}}`;
+const EPIC_Q = `query s($k:String,$c:String!){Catalog{searchStore(keywords:$k,country:$c,locale:"fr",category:"games/edition/base|games/edition",count:10){elements{title productSlug urlSlug offerMappings{pageSlug pageType} catalogNs{mappings(pageType:"productHome"){pageSlug}} price(country:$c){totalPrice{discountPrice originalPrice currencyCode currencyInfo{decimals}}}}}}}`;
 async function epic(q, want) {
   const r = await fetch('https://store.epicgames.com/graphql', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
@@ -232,12 +238,10 @@ async function epic(q, want) {
   const { it } = hit;
   const tp = it.price.totalPrice, d = 10 ** ((tp.currencyInfo && tp.currencyInfo.decimals) || 2);
   const price = tp.discountPrice / d, regular = tp.originalPrice / d;
-  // Prix 0 : vraiment gratuit seulement si le jeu est déjà sorti (sinon c'est un prix pas encore fixé).
-  const free = regular === 0 && !!it.effectiveDate && new Date(it.effectiveDate) < new Date();
   const slug = (it.catalogNs && it.catalogNs.mappings && it.catalogNs.mappings[0] && it.catalogNs.mappings[0].pageSlug)
     || (it.offerMappings && it.offerMappings[0] && it.offerMappings[0].pageSlug) || it.productSlug || it.urlSlug;
   if (!slug || tp.currencyCode !== 'EUR') return null;
-  return { shop: 'Epic Games', title: it.title, price, regular, cut: cutOf(price, regular), currency: 'EUR', url: `https://store.epicgames.com/fr/p/${slug}`, ...(free ? { free: true } : {}) };
+  return { shop: 'Epic Games', title: it.title, price, regular, cut: cutOf(price, regular), currency: 'EUR', url: `https://store.epicgames.com/fr/p/${slug}` };
 }
 
 // Comprend la recherche : trouve le vrai titre du jeu, même avec une abréviation, un chiffre romain ou une faute.
@@ -327,6 +331,8 @@ export default async function handler(req, res) {
       if (!byShop.has(k) || n !== 'autres') byShop.set(k, row); // la boutique elle-même prime
     }
   });
+  const gift = title && FREE[title];
+  if (gift && ![...byShop.values()].some((x) => x.free)) byShop.set('gratuit', { shop: gift[0], title, price: 0, regular: 0, cut: 0, currency: 'EUR', url: gift[1], free: true });
   const shops = [...byShop.values()].sort((a, b) => a.price - b.price);
 
   const down = Object.values(sources).includes('indisponible');
