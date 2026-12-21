@@ -193,6 +193,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 .reasons li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; border-left: 2px solid rgba(255, 69, 58, 0.5); }
 .r-label { color: #ff453a; font-weight: 600; font-size: 14.5px; }
 .r-text { color: var(--gray); font-size: 14px; line-height: 1.45; }
+
+/* Les raisons des alertes n'apparaissent qu'avec « Afficher plus de détails » */
+.secure:not(.details-open) .reasons { display: none; }
 </style>
 </head>
 <body>
@@ -276,7 +279,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
               <li>il ferme ou met en pause d'autres programmes (Steam, téléchargements, jeux qui tournent encore) ;</li>
               <li>il peut se lancer au démarrage de Windows et se mettre à jour tout seul.</li>
             </ul>
-            <p><b>Ce qui compte :</b> l'antivirus de Windows (Microsoft Defender) et les antivirus les plus connus ne détectent rien. Chaque rapport est public : clique sur « Voir sur VirusTotal » pour voir le détail antivirus par antivirus.</p>
+            <p id="why-ms"><b>Ce qui compte :</b> l'antivirus de Windows (Microsoft Defender) et les antivirus les plus connus ne détectent rien. Chaque rapport est public : clique sur « Voir sur VirusTotal » pour voir le détail antivirus par antivirus.</p>
           </div>
         </details>
       </div>
@@ -392,6 +395,8 @@ function render(rel) {
   });
   // Explication affichée seulement s'il y a des alertes.
   if (known && clean < known) document.getElementById('why').hidden = false;
+  // Si Microsoft Defender fait partie des alertes, on le dit franchement au lieu d'écrire qu'il ne détecte rien.
+  if (/^\s+-\s+Microsoft\s+:/m.test(rel.body || '')) document.getElementById('why-ms').innerHTML = '<b>Bon à savoir :</b> la détection de Microsoft se termine par « !ml » : c\'est une supposition de son intelligence artificielle, pas un virus trouvé. Chaque rapport est public : clique sur « Voir sur VirusTotal » pour voir le détail antivirus par antivirus.';
   $('files').innerHTML = rows.join('') || '<div class="file"><div class="name">Aucun fichier publié pour l\'instant.</div></div>';
   $('vt-title').textContent = known && clean === known ? `Aucun virus détecté par ${total} antivirus.` : known ? `Analysé par ${total} antivirus.` : 'Analyse antivirus.';
 }
@@ -404,6 +409,12 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-copy]');
   if (!b || !navigator.clipboard) return;
   navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'Copiée ✓'; setTimeout(() => { b.textContent = "Copier l'empreinte"; }, 1600); });
+});
+
+// « Afficher plus de détails » montre aussi la raison de chaque alerte, en rouge.
+document.getElementById('why').addEventListener('toggle', (e) => {
+  document.querySelector('.secure').classList.toggle('details-open', e.target.open);
+  e.target.querySelector('summary').textContent = e.target.open ? 'Masquer les détails' : 'Afficher plus de détails';
 });
 
 // Capture en grand : clic pour ouvrir, clic ou Échap pour fermer.

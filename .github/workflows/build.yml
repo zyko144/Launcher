@@ -127,7 +127,7 @@ jobs:
         run: |
           $v = (Get-Content package.json | ConvertFrom-Json).version
           New-Item -ItemType Directory -Force out-exe | Out-Null
-          Copy-Item src-tauri/target/release/pulse.exe "out-exe/Pulse-portable-$v.exe"
+          # Seulement l'installateur : la version portable (exe nu) était plus souvent signalée à tort par les antivirus.
           Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *.exe | ForEach-Object { Copy-Item $_.FullName "out-exe/Pulse-Setup-$v.exe" }
           Get-ChildItem out-exe | ForEach-Object { "$($_.Name) : $([math]::Round($_.Length / 1MB, 1)) Mo" }
 
@@ -188,7 +188,7 @@ jobs:
         run: |
           $sha = git rev-parse --short HEAD
           $v = (Get-Content package.json | ConvertFrom-Json).version
-          $notes = @("Construit automatiquement par GitHub à partir du code ($sha). Windows 10/11 64 bits. « Pulse-Setup » s'installe, « Pulse-portable » se lance sans installation.", "")
+          $notes = @("Construit automatiquement par GitHub à partir du code ($sha). Windows 10/11 64 bits. « Pulse-Setup » s'installe en quelques secondes.", "")
           if (Test-Path vt.md) { $notes += "### Analyse antivirus"; $notes += "Chaque version est vérifiée automatiquement par plus de 60 antivirus (VirusTotal) :"; $notes += (Get-Content vt.md); $notes += "" }
           $notes += "### Empreintes SHA-256"
           foreach ($f in Get-ChildItem out-exe -Filter *.exe) { $notes += "- $($f.Name) : ``$((Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower())``" }
