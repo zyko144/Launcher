@@ -557,3 +557,32 @@ small.online { color: #57cbde !important; }
 .chan button small { color: var(--muted); font-weight: 500; font-size: 12px; }
 .chan button:hover { background: rgba(255, 255, 255, 0.07); }
 .chan button.on { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* Magasin : onglets + comparateur de prix */
+.s-tabs { display: inline-flex; padding: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); }
+.s-tabs button { border: 0; background: transparent; color: var(--muted); font: 600 13px inherit; padding: 8px 16px; border-radius: 99px; cursor: pointer; transition: background 0.25s var(--ease), color 0.25s var(--ease); }
+.s-tabs button:hover { color: var(--text); }
+.s-tabs button.on { background: #fff; color: #05060a; }
+.cmp { max-width: 860px; }
+.cmp-search { width: 100%; margin-bottom: 18px; }
+.cmp-hint, .cmp-note { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.cmp-note { margin-top: 18px; }
+.cmp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 6px 0 14px; }
+.cmp-head h2 { margin: 0; font-size: 22px; }
+.cmp-head span { color: var(--muted); font-size: 14px; }
+.cmp-head b { color: var(--accent); }
+.cmp-list { display: flex; flex-direction: column; gap: 8px; }
+.cmp-row { display: grid; grid-template-columns: 180px 1fr auto; align-items: center; gap: 18px; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.035); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background 0.25s var(--ease), border-color 0.25s var(--ease), transform 0.25s var(--ease); }
+.cmp-row:hover { background: rgba(255, 255, 255, 0.07); transform: translateX(2px); }
+.cmp-row.best { border-color: color-mix(in srgb, var(--accent) 65%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cmp-shop { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cmp-shop b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-shop small { color: var(--muted); font-size: 11px; }
+.cmp-row.best .cmp-shop small { color: var(--accent); font-weight: 600; }
+.cmp-bar { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.cmp-bar i { display: block; height: 100%; border-radius: inherit; background: rgba(255, 255, 255, 0.35); }
+.cmp-row.best .cmp-bar i { background: var(--accent); }
+.cmp-price { display: flex; align-items: baseline; gap: 10px; justify-content: flex-end; min-width: 170px; }
+.cmp-price b { font-size: 16px; }
+.cmp-price s { color: var(--muted); font-size: 12px; }
+.cmp-price em { font-style: normal; font-weight: 700; font-size: 12px; padding: 2px 7px; border-radius: 6px; background: #4c6b22; color: #beee11; }

@@ -22,12 +22,79 @@ function Strip({ children }) {
   );
 }
 
+const PRIX = 'https://pulse-launcher.vercel.app/api/prix';
+const eur = (v) => (v == null ? '' : v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }));
+
+// Comparateur : prix actuel d'un jeu sur les boutiques fiables, le moins cher en premier.
+function Compare() {
+  const [q, setQ] = useState('');
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const timer = useRef(null);
+  const seq = useRef(0);
+  useEffect(() => {
+    clearTimeout(timer.current);
+    const t = q.trim();
+    if (t.length < 2) { setData(null); setErr(null); return; }
+    timer.current = setTimeout(async () => {
+      const n = ++seq.current;
+      setBusy(true); setErr(null);
+      try {
+        const r = await fetch(`${PRIX}?q=${encodeURIComponent(t)}`);
+        const j = await r.json();
+        if (n !== seq.current) return;
+        if (!r.ok) throw new Error(j.error || 'Prix indisponibles pour le moment.');
+        setData(j);
+      } catch (e) { if (n === seq.current) setErr(e.message && !/fetch/i.test(e.message) ? e.message : 'Pas de connexion au comparateur. Réessaie dans un instant.'); }
+      finally { if (n === seq.current) setBusy(false); }
+    }, 450);
+  }, [q]);
+
+  const shops = data ? data.shops : [];
+  const max = Math.max(...shops.map((s) => s.regular || s.price), 1);
+  return (
+    <div className="cmp">
+      <label className="field big cmp-search"><Icon name="search" size={16} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom du jeu, par ex. Hades" aria-label="Comparer les prix d'un jeu" /></label>
+      {err && <div className="fail"><Icon name="info" size={16} />{err}</div>}
+      {!data && !busy && !err && <p className="cmp-hint">Tape un jeu : Pulse compare son prix sur Steam, Epic, GOG, Instant Gaming et d'autres boutiques fiables.</p>}
+      {busy && !data && <div className="g-skel"><span className="shimmer" /></div>}
+      {data && (
+        <>
+          <div className="cmp-head">
+            <h2>{data.game ? data.game.title : data.query}</h2>
+            {data.cheapest && <span>Le moins cher : <b>{eur(data.cheapest.price)}</b> sur {data.cheapest.shop}</span>}
+          </div>
+          {!shops.length ? <div className="empty">Aucun prix trouvé pour ce jeu.</div> : (
+            <div className="cmp-list">
+              {shops.map((s, i) => (
+                <motion.button key={s.shop + s.url} className={'cmp-row' + (i === 0 ? ' best' : '')} onClick={() => api.openExternal(s.url)}
+                  initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: Math.min(i, 12) * 0.03, ease }}>
+                  <div className="cmp-shop"><b>{s.shop}</b>{i === 0 ? <small>Meilleur prix</small> : s.reseller ? <small>Revendeur de clés</small> : null}</div>
+                  <div className="cmp-bar"><motion.i initial={{ width: 0 }} animate={{ width: `${(s.price / max) * 100}%` }} transition={{ duration: 0.7, delay: 0.1 + Math.min(i, 12) * 0.03, ease }} /></div>
+                  <div className="cmp-price">
+                    {s.cut > 0 && <em>-{s.cut} %</em>}
+                    {s.cut > 0 && s.regular ? <s>{eur(s.regular)}</s> : null}
+                    <b>{eur(s.price)}</b>
+                  </div>
+                </motion.button>
+              ))}
+            </div>
+          )}
+          <p className="cmp-note">Prix en euros, mis à jour toutes les 30 minutes. Une clé achetée ailleurs s'active sur la boutique indiquée (Steam, Epic…), puis le jeu apparaît dans Pulse.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 // Magasin : tout le catalogue Steam (meilleures ventes, nouveautés, promos, à venir) + recherche.
 export function Store({ games, openStoreGame }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState(null);
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
+  const [tab, setTab] = useState('shop');
   const timer = useRef(null);
   const owned = new Map(games.filter((g) => g.platform === 'steam').map((g) => [g.key.split(':')[1], g]));
   useEffect(() => { api.storeFeatured().then(setRows).catch((e) => setErr(simpleError(e))); }, []);
@@ -55,9 +122,14 @@ export function Store({ games, openStoreGame }) {
       <div className="lib-head">
         <h1>Magasin</h1>
         <div className="lib-tools">
-          <label className="field big"><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher n'importe quel jeu Steam…" aria-label="Chercher dans le magasin" /></label>
+          <div className="s-tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'shop'} className={tab === 'shop' ? 'on' : ''} onClick={() => setTab('shop')}>Catalogue</button>
+            <button role="tab" aria-selected={tab === 'cmp'} className={tab === 'cmp' ? 'on' : ''} onClick={() => setTab('cmp')}>Comparer les prix</button>
+          </div>
+          {tab === 'shop' && <label className="field big"><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher n'importe quel jeu Steam…" aria-label="Chercher dans le magasin" /></label>}
         </div>
       </div>
+      {tab === 'cmp' ? <Compare /> : <>
       {err && <div className="fail"><Icon name="info" size={16} />{err}</div>}
       {results ? (
         <div className="s-grid">{results.length ? results.map(card) : <div className="empty">Aucun jeu trouvé.</div>}</div>
@@ -67,6 +139,7 @@ export function Store({ games, openStoreGame }) {
           <Strip>{r.items.map(card)}</Strip>
         </section>
       ))}
+      </>}
     </div>
   );
 }
