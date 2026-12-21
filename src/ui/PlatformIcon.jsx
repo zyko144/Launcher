@@ -34,7 +34,7 @@ export function PlatformIcon({ platform, size = 18 }) {
 }
 
 // Couleur de chaque marque, éclaircie quand elle est trop sombre pour notre fond noir.
-const COLORS = { steam: '#66c0f4', epic: '#ffffff', gog: '#c06bf2', ea: '#ff4747', ubisoft: '#4a8dff', rockstar: '#fcaf17', battlenet: '#20b4ff', riot: '#ff3b52' };
+export const COLORS = { steam: '#66c0f4', epic: '#ffffff', gog: '#c06bf2', ea: '#ff4747', ubisoft: '#4a8dff', rockstar: '#fcaf17', battlenet: '#20b4ff', riot: '#ff3b52' };
 
 // Logo d'une boutique, dans sa couleur.
 export function BrandLogo({ platform, size = 20 }) {

@@ -690,9 +690,10 @@ small.online { color: #57cbde !important; }
    le bas, et ne remonte que si la fenêtre est trop petite. */
 .rail { --rail-h: 371px; transform: none; top: calc(50% - var(--rail-h) / 2); transition: margin-top 0.26s var(--ease); }
 .rail-shops { flex-shrink: 0; overflow: hidden; margin: -3px 0; }
-.rail-shops > div { display: flex; flex-direction: column; gap: 2px; padding: 4px; margin: 3px 0; max-height: calc(100vh - var(--rail-h) - 104px); overflow-y: auto; scrollbar-width: none; border-radius: 99px; background: rgba(255, 255, 255, 0.07); }
-.rail-shops button { flex: 0 0 34px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: rgba(255, 255, 255, 0.72); display: grid; place-items: center; cursor: pointer; transition: background 0.18s, color 0.18s; }
-.rail-shops button:hover, .rail-shops button:focus-visible { background: rgba(255, 255, 255, 0.16); color: #fff; }
-.rail-shops button.on { background: rgba(255, 255, 255, 0.24); }
+.rail-shops > div { display: flex; flex-direction: column; gap: 2px; padding: 4px; margin: 3px 0; max-height: calc(100vh - var(--rail-h) - 104px); overflow-y: auto; scrollbar-width: none; }
+.rail-shops button { flex: 0 0 34px; width: 34px; height: 34px; border: 0; background: none; outline: none; display: grid; place-items: center; cursor: pointer; }
+/* Néon de la couleur de la marque, qui suit le contour du logo ; plus fort au survol et sur la boutique choisie. */
+.rail-shops button { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--neon) 55%, transparent)); transition: filter 0.2s, transform 0.2s var(--ease); }
+.rail-shops button:hover, .rail-shops button:focus-visible, .rail-shops button.on { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--neon) 60%, transparent)) drop-shadow(0 0 5px color-mix(in srgb, var(--neon) 50%, transparent)); transform: scale(1.12); }
 .brand-logo { display: inline-block; flex-shrink: 0; background: currentColor; }
 @media (max-height: 760px) { .rail-shops > div { gap: 1px; } .rail-shops button { flex-basis: 28px; width: 34px; height: 28px; } }

@@ -1,4 +1,4 @@
-import { BrandLogo } from './PlatformIcon.jsx';
+import { BrandLogo, COLORS } from './PlatformIcon.jsx';
 import { PLATFORMS, platformName } from '../format.js';
 import robloxLogo from '../assets/roblox.png';
 import { useState, useEffect, useRef } from 'react';
@@ -100,7 +100,7 @@ function Shops({ list, current, onPick }) {
   return (
     <motion.div className="rail-shops" onPointerDown={(e) => e.stopPropagation()}
       initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}>
-      <div>{list.map((p) => <button key={p} className={current === p ? 'on' : ''} aria-label={`Jeux ${platformName(p)}`} onClick={() => onPick(p)}><BrandLogo platform={p} size={19} /></button>)}</div>
+      <div>{list.map((p) => <button key={p} className={current === p ? 'on' : ''} aria-label={`Jeux ${platformName(p)}`} style={{ '--neon': COLORS[p] }} onClick={() => onPick(p)}><BrandLogo platform={p} size={19} /></button>)}</div>
     </motion.div>
   );
 }
