@@ -104,6 +104,7 @@ h2 { margin: 0; font-size: clamp(40px, 6.2vw, 80px); line-height: 1.04; font-wei
 .verdict { font-size: 15px; font-weight: 600; color: var(--green); display: inline-flex; align-items: center; gap: 8px; }
 .verdict.wait { color: var(--gray); font-weight: 500; }
 .verdict.bad { color: #ff453a; }
+.verdict.warn { color: #ffd60a; }
 .verdict i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .hash { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; min-width: 0; flex-wrap: wrap; }
 .hash code { font: 12.5px ui-monospace, 'SF Mono', Consolas, monospace; color: var(--gray); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
@@ -301,13 +302,14 @@ function render(rel) {
     // Ligne écrite par la publication automatique : « - Fichier : **0 détection sur 70 antivirus** — [voir l'analyse](lien) ».
     const line = lines.find((l) => l.includes(a.name) && l.includes('virustotal.com')) || '';
     const m = line.match(/(\d+)\s+détections?\s+sur\s+(\d+)/);
+    const engines = ((line.match(/antivirus\*\*\s*\(([^)]+)\)/) || [])[1] || '');
     const hash = (a.digest || '').replace('sha256:', '') || ((lines.find((l) => l.includes(a.name) && /[0-9a-f]{64}/.test(l)) || '').match(/[0-9a-f]{64}/) || [''])[0];
     const link = (line.match(/https:\/\/www\.virustotal\.com\/gui\/file\/[0-9a-f]{64}/) || [''])[0];
     let verdict = '<span class="verdict wait"><i></i>Analyse à venir</span>';
     if (m) {
       known++; total = Math.max(total, +m[2]);
       if (+m[1] === 0) { clean++; verdict = `<span class="verdict"><i></i>0 détection sur ${m[2]} antivirus</span>`; }
-      else verdict = `<span class="verdict bad"><i></i>${m[1]} alerte${+m[1] > 1 ? 's' : ''} sur ${m[2]} antivirus</span>`;
+      else verdict = `<span class="verdict warn"><i></i>${m[1]} alerte${+m[1] > 1 ? 's' : ''} sur ${m[2]} antivirus${engines ? ` (${esc(engines)})` : ''}</span>`;
     }
     return `<div class="file">
       <div class="name">${esc(a.name)} <small>· ${mo(a.size)}</small></div>
@@ -318,7 +320,7 @@ function render(rel) {
     </div>`;
   });
   $('files').innerHTML = rows.join('') || '<div class="file"><div class="name">Aucun fichier publié pour l\'instant.</div></div>';
-  $('vt-title').textContent = known && clean === known ? `Aucun virus détecté par ${total} antivirus.` : known ? 'Résultat de l\'analyse antivirus.' : 'Analyse antivirus.';
+  $('vt-title').textContent = known && clean === known ? `Aucun virus détecté par ${total} antivirus.` : known ? `Analysé par ${total} antivirus.` : 'Analyse antivirus.';
 }
 
 release().then(render).catch(() => {

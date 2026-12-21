@@ -134,33 +134,42 @@ jobs:
       # Chaque version est envoyée à VirusTotal (plus de 60 antivirus) ; le résultat et le lien public sont
       # ajoutés à la page de téléchargement. Clé gratuite VirusTotal à mettre dans le secret VT_API_KEY.
       - name: Analyse antivirus (VirusTotal)
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: pwsh
         run: |
           if (-not $env:VT_API_KEY) { "Clé VT_API_KEY introuvable : analyse sautée."; exit 0 }
           "Clé VirusTotal trouvée ($($env:VT_API_KEY.Length) caractères)."
           $h = @{ 'x-apikey' = $env:VT_API_KEY }
-          $lines = @()
+          # 1) Tous les fichiers envoyés d'abord, 2) résultats attendus ensemble (version gratuite : 4 demandes par minute).
+          $jobs = @()
           foreach ($f in Get-ChildItem out-exe -Filter *.exe) {
             $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
             $up = curl.exe -s -H "x-apikey: $env:VT_API_KEY" -F "file=@$($f.FullName)" https://www.virustotal.com/api/v3/files | ConvertFrom-Json
-            $id = $up.data.id
-            $stats = $null
-            # Version gratuite : 4 demandes par minute au plus, donc une vérification toutes les 20 s.
-            for ($i = 0; $i -lt 30 -and $id; $i++) {
-              Start-Sleep -Seconds 20
-              $a = Invoke-RestMethod -Headers $h "https://www.virustotal.com/api/v3/analyses/$id"
-              if ($a.data.attributes.status -eq 'completed') { $stats = $a.data.attributes.stats; break }
-            }
-            $link = "https://www.virustotal.com/gui/file/$hash"
-            if ($stats) {
-              $total = $stats.malicious + $stats.suspicious + $stats.undetected + $stats.harmless
-              $bad = $stats.malicious + $stats.suspicious
-              $lines += "- $($f.Name) : **$bad détection sur $total antivirus** — [voir l'analyse]($link)"
-            } else {
-              $lines += "- $($f.Name) : analyse en cours — [voir l'analyse]($link)"
-            }
+            $jobs += [pscustomobject]@{ Name = $f.Name; Hash = $hash; Id = $up.data.id; Stats = $null }
             "$($f.Name) : $hash"
+            Start-Sleep -Seconds 16
+          }
+          for ($i = 0; $i -lt 40 -and ($jobs | Where-Object { -not $_.Stats -and $_.Id }); $i++) {
+            foreach ($j in $jobs | Where-Object { -not $_.Stats -and $_.Id }) {
+              Start-Sleep -Seconds 16
+              $a = Invoke-RestMethod -Headers $h "https://www.virustotal.com/api/v3/analyses/$($j.Id)"
+              if ($a.data.attributes.status -eq 'completed') { $j.Stats = $a.data.attributes.stats; $j | Add-Member -NotePropertyName Results -NotePropertyValue $a.data.attributes.results }
+            }
+          }
+          $lines = @()
+          foreach ($j in $jobs) {
+            $link = "https://www.virustotal.com/gui/file/$($j.Hash)"
+            if ($j.Stats) {
+              $s = $j.Stats
+              $total = $s.malicious + $s.suspicious + $s.undetected + $s.harmless
+              $bad = $s.malicious + $s.suspicious
+              # Nom des antivirus qui signalent quelque chose, pour que chacun puisse juger.
+              $who = @($j.Results.PSObject.Properties | Where-Object { $_.Value.category -in @('malicious', 'suspicious') } | ForEach-Object { $_.Name })
+              $names = if ($who.Count) { " ($($who -join ', '))" } else { '' }
+              $lines += "- $($j.Name) : **$bad détection sur $total antivirus**$names — [voir l'analyse]($link)"
+            } else {
+              $lines += "- $($j.Name) : analyse en cours — [voir l'analyse]($link)"
+            }
           }
           $lines | Set-Content vt.md -Encoding utf8
           Get-Content vt.md
