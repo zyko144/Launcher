@@ -70,18 +70,19 @@ function Compare() {
               {shops.map((s, i) => (
                 <motion.button key={s.shop + s.url} className={'cmp-row' + (i === 0 ? ' best' : '')} onClick={() => api.openExternal(s.url)}
                   initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: Math.min(i, 12) * 0.03, ease }}>
-                  <div className="cmp-shop"><b>{s.shop}</b>{i === 0 ? <small>Meilleur prix</small> : s.reseller ? <small>Revendeur de clés</small> : null}</div>
+                  <div className="cmp-shop"><b>{s.shop}</b><span className="cmp-host">{(() => { try { return new URL(s.url).hostname.replace(/^www\./, ''); } catch { return ''; } })()}</span>{i === 0 ? <small>Meilleur prix</small> : s.reseller ? <small>Revendeur de clés</small> : null}</div>
                   <div className="cmp-bar"><motion.i initial={{ width: 0 }} animate={{ width: `${(s.price / max) * 100}%` }} transition={{ duration: 0.7, delay: 0.1 + Math.min(i, 12) * 0.03, ease }} /></div>
                   <div className="cmp-price">
                     {s.cut > 0 && <em>-{s.cut} %</em>}
                     {s.cut > 0 && s.regular ? <s>{eur(s.regular)}</s> : null}
                     <b>{eur(s.price)}</b>
+                    <span className="cmp-buy"><Icon name="cart" size={14} />Acheter<Icon name="external" size={12} /></span>
                   </div>
                 </motion.button>
               ))}
             </div>
           )}
-          <p className="cmp-note">Prix en euros, mis à jour toutes les 30 minutes. Une clé achetée ailleurs s'active sur la boutique indiquée (Steam, Epic…), puis le jeu apparaît dans Pulse.</p>
+          <p className="cmp-note">Prix en euros, mis à jour toutes les 30 minutes. « Acheter » ouvre la page du jeu sur la boutique. Une clé achetée ailleurs s'active sur la boutique indiquée (Steam, Epic…), puis le jeu apparaît dans Pulse.</p>
         </>
       )}
     </div>

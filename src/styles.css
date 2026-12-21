@@ -625,3 +625,9 @@ small.online { color: #57cbde !important; }
 .st-line { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.07); display: block; }
 .st-line i { display: block; height: 6px; border-radius: 3px; }
 @media (max-width: 1100px) { .st-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; } .st-donut { grid-row: auto; } }
+.cmp-host { color: var(--muted); font-size: 11px; font-weight: 500; }
+.cmp-shop small { order: 3; }
+.cmp-price { min-width: 300px; }
+.cmp-buy { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 8px 14px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line); font-size: 13px; font-weight: 600; transition: background 0.25s var(--ease), color 0.25s var(--ease); }
+.cmp-row:hover .cmp-buy { background: #fff; color: #05060a; }
+.cmp-row.best .cmp-buy { background: #fff; color: #05060a; }
