@@ -134,10 +134,11 @@ jobs:
       # Chaque version est envoyée à VirusTotal (plus de 60 antivirus) ; le résultat et le lien public sont
       # ajoutés à la page de téléchargement. Clé gratuite VirusTotal à mettre dans le secret VT_API_KEY.
       - name: Analyse antivirus (VirusTotal)
-        if: ${{ env.VT_API_KEY != '' }}
         timeout-minutes: 15
         shell: pwsh
         run: |
+          if (-not $env:VT_API_KEY) { "Clé VT_API_KEY introuvable : analyse sautée."; exit 0 }
+          "Clé VirusTotal trouvée ($($env:VT_API_KEY.Length) caractères)."
           $h = @{ 'x-apikey' = $env:VT_API_KEY }
           $lines = @()
           foreach ($f in Get-ChildItem out-exe -Filter *.exe) {
