@@ -1,5 +1,5 @@
-// Comparateur de prix de Pulse : prix actuels d'un jeu dans les boutiques officielles (IsThereAnyDeal, pays FR)
-// et sur Instant Gaming. Les réponses sont gardées en cache 30 minutes.
+// Comparateur de prix de Pulse : prix actuels d'un jeu, en euros, lus directement chez Steam, GOG, Epic Games et
+// Instant Gaming (sans clé). Si une clé IsThereAnyDeal est ajoutée plus tard, d'autres boutiques s'ajoutent. Les réponses sont gardées en cache 30 minutes.
 //
 // Instant Gaming n'a pas d'API : on lit seulement ce que son robots.txt autorise (son plan du site et les pages
 // produit), jamais sa recherche. Le plan du site est relu au plus une fois par jour et gardé en mémoire.
@@ -101,30 +101,98 @@ async function itad(title, key) {
   return { game: { title: game.title, image: game.assets && (game.assets.banner400 || game.assets.boxart) }, deals };
 }
 
+// Choisit le résultat dont le titre colle le mieux à la recherche (jeu de base plutôt qu'un DLC).
+function pick(list, q, titleOf) {
+  const want = words(q);
+  let best = null;
+  for (const it of list) {
+    const t = words(titleOf(it));
+    if (!want.every((w) => t.includes(w))) continue;
+    const score = (t.join(' ') === want.join(' ') ? 0 : 5) + (t.length - want.length) + (/(dlc|pack|soundtrack|season pass|bundle|upgrade|ost)/i.test(titleOf(it)) ? 50 : 0);
+    if (!best || score < best.score) best = { it, score };
+  }
+  return best ? best.it : null;
+}
+const cutOf = (price, regular) => (regular && regular > price ? Math.round((1 - price / regular) * 100) : 0);
+
+async function steam(q) {
+  const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&cc=fr&l=french`, { headers: { 'User-Agent': UA } });
+  if (!r.ok) throw new Error(`steam ${r.status}`);
+  const j = await r.json();
+  const it = pick((j.items || []).filter((x) => x.price), q, (x) => x.name);
+  if (!it || it.price.currency !== 'EUR') return null;
+  const price = it.price.final / 100, regular = it.price.initial / 100;
+  return { shop: 'Steam', title: it.name, price, regular, cut: cutOf(price, regular), currency: 'EUR', url: `https://store.steampowered.com/app/${it.id}/` };
+}
+
+async function gog(q) {
+  const r = await fetch(`https://catalog.gog.com/v1/catalog?limit=10&query=like:${encodeURIComponent(q)}&order=desc:score&productType=in:game,pack&countryCode=FR&locale=fr-FR&currencyCode=EUR`, { headers: { 'User-Agent': UA } });
+  if (!r.ok) throw new Error(`gog ${r.status}`);
+  const j = await r.json();
+  const it = pick((j.products || []).filter((x) => x.price && x.price.finalMoney), q, (x) => x.title);
+  if (!it) return null;
+  const price = +it.price.finalMoney.amount, regular = +(it.price.baseMoney || it.price.finalMoney).amount;
+  return { shop: 'GOG', title: it.title, price, regular, cut: cutOf(price, regular), currency: it.price.finalMoney.currency || 'EUR', url: it.storeLink || `https://www.gog.com/fr/game/${it.slug}` };
+}
+
+const EPIC_Q = `query s($k:String,$c:String!){Catalog{searchStore(keywords:$k,country:$c,locale:"fr",category:"games/edition/base|games/edition",count:10){elements{title productSlug urlSlug offerMappings{pageSlug pageType} catalogNs{mappings(pageType:"productHome"){pageSlug}} price(country:$c){totalPrice{discountPrice originalPrice currencyCode currencyInfo{decimals}}}}}}}`;
+async function epic(q) {
+  const r = await fetch('https://store.epicgames.com/graphql', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
+    body: JSON.stringify({ query: EPIC_Q, variables: { k: q, c: 'FR' } }),
+  });
+  if (!r.ok) throw new Error(`epic ${r.status}`);
+  const j = await r.json();
+  const els = (((j.data || {}).Catalog || {}).searchStore || {}).elements || [];
+  const it = pick(els.filter((x) => x.price && x.price.totalPrice), q, (x) => x.title);
+  if (!it) return null;
+  const tp = it.price.totalPrice, d = 10 ** ((tp.currencyInfo && tp.currencyInfo.decimals) || 2);
+  const price = tp.discountPrice / d, regular = tp.originalPrice / d;
+  const slug = (it.catalogNs && it.catalogNs.mappings && it.catalogNs.mappings[0] && it.catalogNs.mappings[0].pageSlug)
+    || (it.offerMappings && it.offerMappings[0] && it.offerMappings[0].pageSlug) || it.productSlug || it.urlSlug;
+  if (!slug || tp.currencyCode !== 'EUR') return null;
+  return { shop: 'Epic Games', title: it.title, price, regular, cut: cutOf(price, regular), currency: 'EUR', url: `https://store.epicgames.com/fr/p/${slug}` };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   const q = String((req.query && req.query.q) || '').trim().slice(0, 80);
   if (q.length < 2) { res.setHeader('Cache-Control', 'no-store'); return res.status(400).json({ error: 'Tape au moins 2 lettres.' }); }
 
   const key = process.env.ITAD_API_KEY;
-  const [official, ig] = await Promise.allSettled([
-    key ? itad(q, key) : Promise.resolve({ game: null, deals: [], missingKey: true }),
-    (async () => { const idx = await loadIgIndex(); const m = bestIg(idx, q); return m ? igPrice(m.url) : null; })(),
-  ]);
-
-  const o = official.status === 'fulfilled' ? official.value : { game: null, deals: [], error: true };
-  const shops = [...o.deals];
-  // Même devise uniquement (sinon la comparaison n'a pas de sens).
-  if (ig.status === 'fulfilled' && ig.value && ig.value.currency === 'EUR' && ig.value.inStock) shops.push(ig.value);
-  shops.sort((a, b) => a.price - b.price);
+  const timed = (pr) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('délai')), 12000))]);
+  const igJob = (async () => { const idx = await loadIgIndex(); const m = bestIg(idx, q); return m ? igPrice(m.url) : null; })();
+  const jobs = { steam: steam(q), gog: gog(q), epic: epic(q), instantGaming: igJob, autres: key ? itad(q, key) : Promise.resolve(null) };
+  const names = Object.keys(jobs);
+  const done = await Promise.allSettled(names.map((n) => timed(jobs[n])));
+  const sources = {};
+  const byShop = new Map();
+  let title = null;
+  done.forEach((d, i) => {
+    const n = names[i];
+    if (d.status === 'rejected') { sources[n] = 'indisponible'; return; }
+    const v = d.value;
+    if (!v) { sources[n] = n === 'autres' ? 'désactivé' : 'introuvable'; return; }
+    sources[n] = 'ok';
+    const rows = n === 'autres' ? v.deals : [v];
+    if (n === 'autres' && v.game) title = v.game.title;
+    for (const row of rows) {
+      if (row.currency !== 'EUR' || row.inStock === false || row.price == null) continue;
+      const k = norm(row.shop).replace(/ store$/, '').replace(/ game$/, ' games');
+      if (!byShop.has(k) || n !== 'autres') byShop.set(k, row); // la boutique elle-même prime
+    }
+    if (!title && n === 'steam') title = v.title;
+  });
+  const shops = [...byShop.values()].sort((a, b) => a.price - b.price);
+  if (!title) { const first = shops.find((x) => x.title); title = first ? first.title.split(' - ')[0].trim() : null; }
 
   res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=3600');
   return res.status(200).json({
     query: q,
-    game: o.game || (ig.status === 'fulfilled' && ig.value ? { title: ig.value.title || q } : null),
+    game: title ? { title } : null,
     shops,
     cheapest: shops[0] || null,
-    sources: { official: key ? (o.error ? 'erreur' : 'ok') : 'clé manquante', instantGaming: ig.status === 'fulfilled' ? (ig.value ? (ig.value.currency === 'EUR' ? 'ok' : `devise ${ig.value.currency}`) : 'introuvable') : 'erreur' },
+    sources,
     at: new Date().toISOString(),
   });
 }
