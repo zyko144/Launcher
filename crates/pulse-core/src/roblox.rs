@@ -338,7 +338,7 @@ impl Roblox {
         for p in all {
             let Some(u) = (match p.universe_id { Some(u) => Some(u), None => self.universe_of(p.place_id).await }) else { continue };
             if seen.insert(u) { order.push((u, p.at)); }
-            if order.len() >= 18 { break; }
+            if order.len() >= 10 { break; }
         }
         let games = self.describe(&order.iter().map(|o| o.0).collect::<Vec<_>>()).await?;
         Ok(games.into_iter().map(|g| { let at = order.iter().find(|o| o.0 == g.universe_id).map(|o| o.1.clone()); let mut v = json!(g); v["lastPlayed"] = json!(at); v }).collect())

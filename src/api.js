@@ -84,7 +84,7 @@ const web = {
   robloxGames: async (q) => [['Brookhaven RP', 612000], ['Adopt Me!', 154000], ['Blox Fruits', 398000], ['Grow a Garden', 1210000], ['Murder Mystery 2', 96000], ['Jailbreak', 41000], ['Tower of Hell', 38000], ['DOORS', 27000], ['Arsenal', 19000], ['Natural Disaster Survival', 12000], ['Royale High', 22000], ['Build A Boat', 15000]]
     .filter(([n]) => !q || n.toLowerCase().includes(q.toLowerCase())).map(([name, players], i) => ({ placeId: 1000 + i, universeId: 2000 + i, name, players, creator: 'Studio', image: null })),
   robloxPlay: async () => true,
-  robloxRecent: async () => (await web.robloxGames()).slice(0, 6).map((g, i) => ({ ...g, lastPlayed: new Date(Date.now() - (i * 7 + 1) * 3600000).toISOString() })),
+  robloxRecent: async () => (await web.robloxGames()).slice(0, 10).map((g, i) => ({ ...g, lastPlayed: new Date(Date.now() - (i * 7 + 1) * 3600000).toISOString() })),
   robloxAccount: async () => web._rbx || null,
   robloxConnect: async (name) => (web._rbx = { id: 1, name, displayName: name, avatar: null }),
   robloxDisconnect: async () => { web._rbx = null; },
