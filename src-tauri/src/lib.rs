@@ -113,7 +113,7 @@ async fn game_launch(p: S<'_>, key: String) -> Result<bool, String> {
             }
             // Pas encore vérifié depuis l'ouverture de Pulse : on regarde maintenant (une seule fois, 15 s au plus).
             if !EPIC_CHECKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                if let Ok(Some(list)) = tokio::time::timeout(Duration::from_secs(15), p.legendary.check_updates()).await { *p.library.updates.lock().unwrap() = list.into_iter().map(|a| format!("epic:{a}")).collect(); p.update.notify_one(); }
+                if let Ok(Some(list)) = tokio::time::timeout(Duration::from_secs(15), p.legendary.check_updates()).await { set_epic_updates(&p, list); p.update.notify_one(); }
             }
             // Mise à jour Epic en attente : un jeu périmé ne se connecte pas aux serveurs (RL…). Pulse la fait, puis lance le jeu.
             // Si elle a déjà échoué, on lance quand même (le jeu ne doit jamais rester bloqué).
@@ -293,6 +293,15 @@ fn launch_via_egl(p: &Pulse, g: &Game) {
     p.runner.track(g.clone());
 }
 
+/// Liste des mises à jour Epic remplacée par la nouvelle, sans effacer les jeux Steam ni un jeu Epic
+/// en cours de mise à jour ou de réparation (sinon il ne se relancerait plus tout seul à la fin).
+fn set_epic_updates(p: &Pulse, list: impl IntoIterator<Item = String>) {
+    let busy: HashSet<String> = p.epic_jobs.lock().unwrap().keys().cloned().collect();
+    let mut u = p.library.updates.lock().unwrap();
+    u.retain(|k| !k.starts_with("epic:") || busy.contains(k));
+    u.extend(list.into_iter().map(|a| format!("epic:{a}")));
+}
+
 static EPIC_CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Jeux à lancer dès que leur mise à jour est finie.
@@ -338,7 +347,8 @@ async fn game_update(p: S<'_>, key: String) -> Result<String, String> {
 fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
     { let mut s = p.store.lock().unwrap(); s.data.epic_pending.insert(g.key.clone(), folder.to_string_lossy().into_owned()); s.save(); }
     let pid = Arc::new(Mutex::new(None));
-    let fresh = !verify && !folder.exists() && !p.legendary.is_installed(&g.store_id);
+    let was_fresh = p.epic_jobs.lock().unwrap().get(&g.key).map(|j| j.fresh).unwrap_or(false);
+    let fresh = !verify && (was_fresh || !folder.exists()) && !p.legendary.is_installed(&g.store_id);
     p.epic_jobs.lock().unwrap().insert(g.key.clone(), EpicJob { pid: pid.clone(), folder: folder.clone(), paused: false, fresh, verify, bumped: false });
     tokio::spawn(async move {
         let _ = p.app.emit("game:progress", json!({ "key": g.key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0 } }));
@@ -1441,8 +1451,17 @@ async fn update_check(p: S<'_>) -> Result<Value, String> {
 #[tauri::command]
 async fn update_install(p: S<'_>, url: String) -> Result<bool, String> {
     if !url.starts_with("https://github.com/zyko144/") { return Err("Adresse de mise à jour refusée.".into()); }
+    // Empreinte publiée par GitHub pour ce fichier : un fichier modifié en route n'est jamais lancé.
+    let rel: Value = p.client.get(RELEASE_API).header("Accept", "application/vnd.github+json").send().await.map_err(err)?.json().await.map_err(err)?;
+    let expected = rel.get("assets").and_then(|a| a.as_array()).and_then(|a| a.iter().find(|x| x.get("browser_download_url").and_then(|u| u.as_str()) == Some(url.as_str())))
+        .and_then(|x| x.get("digest")).and_then(|d| d.as_str()).and_then(|d| d.strip_prefix("sha256:")).map(|d| d.to_lowercase());
     let bytes = p.client.get(&url).timeout(Duration::from_secs(600)).send().await.map_err(err)?.bytes().await.map_err(err)?;
     if bytes.len() < 1_000_000 { return Err("Téléchargement incomplet, réessaie.".into()); }
+    match expected {
+        Some(e) if pulse_core::sha256_hex(&bytes) == e => {}
+        Some(_) => { log_to(&p.data_dir, "mise à jour refusée : empreinte SHA-256 différente"); return Err("Mise à jour refusée : le fichier téléchargé n'est pas celui publié. Réessaie.".into()); }
+        None => { log_to(&p.data_dir, "mise à jour refusée : pas d'empreinte publiée"); return Err("Mise à jour impossible à vérifier pour l'instant. Réessaie plus tard.".into()); }
+    }
     let dir = std::env::temp_dir().join("pulse-update");
     fs::create_dir_all(&dir).map_err(err)?;
     let setup = dir.join("Pulse-Setup.exe");
@@ -1657,7 +1676,8 @@ pub fn run() {
                             let ms = ((rate as f64 / limit as f64 - 1.0) * 500.0).min(3000.0) as u64;
                             for i in ["steamcmd.exe", "legendary.exe"] { pulse_core::launcher::set_suspended(i, true); }
                             std::thread::sleep(Duration::from_millis(ms));
-                            if !*p2.paused.lock().unwrap() { for i in ["steamcmd.exe", "legendary.exe"] { pulse_core::launcher::set_suspended(i, false); } }
+                            pulse_core::launcher::set_suspended("legendary.exe", false);
+                            if !*p2.paused.lock().unwrap() { pulse_core::launcher::set_suspended("steamcmd.exe", false); }
                         }
                     }
                 });
@@ -1673,7 +1693,7 @@ pub fn run() {
                             p2.legendary.egl_sync().await;
                             let _ = &mut first;
                             if let Some(list) = p2.legendary.check_updates().await {
-                                *p2.library.updates.lock().unwrap() = list.into_iter().map(|a| format!("epic:{a}")).collect();
+                                set_epic_updates(&p2, list);
                                 EPIC_CHECKED.store(true, std::sync::atomic::Ordering::SeqCst);
                                 p2.update.notify_one();
                             }

@@ -38,6 +38,8 @@ export default function App() {
   const [previewKey, setPreviewKey] = useState(null);
   const [filter, setFilter] = useState('all');
   const [states, setStates] = useState({});
+  const statesRef = useRef({});
+  statesRef.current = states;
   const [palette, setPalette] = useState(null);
   const [toast, setToast] = useState(null);
   const [session, setSession] = useState(undefined);
@@ -52,7 +54,13 @@ export default function App() {
   const [storeItem, setStoreItem] = useState(null);
   const [friends, setFriends] = useState({ friends: null, error: null });
   const [epicAccount, setEpicAccount] = useState(null);
-  useEffect(() => { if (api.epicStatus) api.epicStatus().then((s) => setEpicAccount(s && s.account)).catch(() => {}); }, [lib]);
+  // Compte Epic : relu quand la bibliothèque change, au plus toutes les 10 s (elle se met à jour souvent).
+  const epicAsked = useRef(0);
+  useEffect(() => {
+    if (!api.epicStatus || Date.now() - epicAsked.current < 10000) return;
+    epicAsked.current = Date.now();
+    api.epicStatus().then((s) => setEpicAccount(s && s.account)).catch(() => {});
+  }, [lib]);
   // Amis Steam : au démarrage puis toutes les minutes.
   useEffect(() => {
     if (!api.friends) return;
@@ -113,7 +121,8 @@ export default function App() {
         if (st === 'running') setFailures((f) => ({ ...f, [key]: null }));
         const g = gamesRef.current.find((x) => x.key === key);
         if (st === 'running' && g) setPresence({ title: g.title, key }).catch(() => {});
-        if (st === 'idle') setPresence(null).catch(() => {});
+        // Statut « en jeu » retiré seulement quand plus aucun jeu ne tourne.
+        if (st === 'idle' && !Object.entries(statesRef.current).some(([k, v]) => k !== key && v === 'running')) setPresence(null).catch(() => {});
       }),
       // Partie terminée : sauvegarde envoyée sur le compte Pulse.
       // Mise à jour finie : le jeu demandé se lance tout seul.

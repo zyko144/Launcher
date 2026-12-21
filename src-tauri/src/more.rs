@@ -258,7 +258,7 @@ async fn steamcmd_run(p: &Pulse, acc: &str, cmds: &[String], mut on_line: impl F
     let _ = child.wait().await;
     if INTERRUPTED.swap(false, std::sync::atomic::Ordering::SeqCst) { RESUME.store(true, std::sync::atomic::Ordering::SeqCst); return Err("interrupted".into()); }
     if login_fail {
-        p.store.lock().unwrap().data.settings.steamcmd_accounts.retain(|a| a != acc);
+        { let mut s = p.store.lock().unwrap(); s.data.settings.steamcmd_accounts.retain(|a| a != acc); s.save(); }
         return Err("login".into());
     }
     match failed { Some(f) => { log_to(&p.data_dir, &format!("steamcmd : {f}")); Err(f) } None => Ok(()) }
