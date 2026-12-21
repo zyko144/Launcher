@@ -81,7 +81,7 @@ pub struct Roblox {
 impl Roblox {
     pub fn new(dir: PathBuf) -> Self {
         // Pas de délai total : le plus gros paquet fait ~100 Mo.
-        let client = reqwest::Client::builder().user_agent("Pulse").connect_timeout(Duration::from_secs(15)).build().unwrap_or_default();
+        let client = reqwest::Client::builder().user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Pulse").connect_timeout(Duration::from_secs(15)).build().unwrap_or_default();
         Self { dir, client, busy: tokio::sync::Mutex::new(()), universes: Default::default() }
     }
 
@@ -214,9 +214,22 @@ impl Roblox {
         let (info, thumbs) = tokio::join!(self.get_json(&info_url), self.get_json(&thumb_url));
         let info = info?;
         let mut images: HashMap<u64, String> = HashMap::new();
-        if let Ok(t) = thumbs {
-            for d in t["data"].as_array().into_iter().flatten() {
-                if let (Some(u), Some(url)) = (d["universeId"].as_u64(), d["thumbnails"][0]["imageUrl"].as_str()) { images.insert(u, url.to_string()); }
+        let read_thumbs = |t: &Value, images: &mut HashMap<u64, String>| for d in t["data"].as_array().into_iter().flatten() {
+            if let (Some(u), Some(url)) = (d["universeId"].as_u64(), d["thumbnails"][0]["imageUrl"].as_str().filter(|x| x.starts_with("https://"))) { images.insert(u, url.to_string()); }
+        };
+        if let Ok(t) = &thumbs { read_thumbs(t, &mut images); }
+        // Roblox prépare parfois l'image à la première demande (« Pending ») : un 2e essai, puis l'icône du jeu.
+        if images.len() < universes.len() {
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+            if let Ok(t) = self.get_json(&thumb_url).await { read_thumbs(&t, &mut images); }
+        }
+        let missing: Vec<String> = universes.iter().filter(|u| !images.contains_key(u)).map(u64::to_string).collect();
+        if !missing.is_empty() {
+            let url = format!("https://thumbnails.roblox.com/v1/games/icons?universeIds={}&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false", missing.join(","));
+            if let Ok(t) = self.get_json(&url).await {
+                for d in t["data"].as_array().into_iter().flatten() {
+                    if let (Some(u), Some(url)) = (d["targetId"].as_u64(), d["imageUrl"].as_str().filter(|x| x.starts_with("https://"))) { images.insert(u, url.to_string()); }
+                }
             }
         }
         let mut by_id: HashMap<u64, RobloxGame> = HashMap::new();
