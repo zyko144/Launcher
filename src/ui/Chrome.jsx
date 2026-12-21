@@ -83,6 +83,7 @@ const NAV = [
   { id: 'home', icon: 'home', label: 'Accueil' },
   { id: 'library', icon: 'grid', label: 'Bibliothèque' },
   { id: 'store', icon: 'store', label: 'Magasin' },
+  { id: 'roblox', icon: 'roblox', label: 'Roblox' },
   { id: 'friends', icon: 'users', label: 'Amis' },
   { id: 'stats', icon: 'stats', label: 'Statistiques' },
 ];

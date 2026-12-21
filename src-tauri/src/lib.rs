@@ -1252,6 +1252,59 @@ async fn store_featured(p: S<'_>) -> Result<Value, String> {
     Ok(json!(rows.into_iter().map(|(label, items)| json!({ "label": label, "items": items })).collect::<Vec<_>>()))
 }
 
+// ---- Roblox : Pulse installe le moteur officiel et lance les jeux lui-même ----
+fn roblox(p: &Pulse) -> Arc<pulse_core::roblox::Roblox> {
+    static R: std::sync::OnceLock<Arc<pulse_core::roblox::Roblox>> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let dir = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Pulse").join("Roblox")).unwrap_or_else(|| p.data_dir.join("roblox"));
+        Arc::new(pulse_core::roblox::Roblox::new(dir))
+    }).clone()
+}
+
+#[tauri::command]
+async fn roblox_status(p: S<'_>) -> Result<Value, String> {
+    Ok(roblox(&p).status().await)
+}
+
+#[tauri::command]
+async fn roblox_games(p: S<'_>, query: Option<String>) -> Result<Value, String> {
+    let r = roblox(&p);
+    let q = query.unwrap_or_default();
+    let q = q.trim();
+    Ok(json!(if q.chars().count() >= 2 { r.search(q).await? } else { r.popular().await? }))
+}
+
+#[tauri::command]
+async fn roblox_play(p: S<'_>, place_id: Option<u64>) -> Result<bool, String> {
+    let r = roblox(&p);
+    let app = p.app.clone();
+    let exe = r.ensure(&move |pct, label| { let _ = app.emit("roblox:progress", json!({ "pct": pct, "label": label })); }).await;
+    let _ = p.app.emit("roblox:progress", json!({ "done": true }));
+    r.launch(&exe?, place_id)?;
+    if let Some(id) = place_id { r.remember(id); }
+    Ok(true)
+}
+
+#[tauri::command]
+async fn roblox_recent(p: S<'_>) -> Result<Value, String> {
+    Ok(json!(roblox(&p).recent().await?))
+}
+
+#[tauri::command]
+async fn roblox_account(p: S<'_>) -> Result<Value, String> {
+    Ok(json!(roblox(&p).account().await))
+}
+
+#[tauri::command]
+async fn roblox_connect(p: S<'_>, username: String) -> Result<Value, String> {
+    Ok(json!(roblox(&p).connect(&username).await?))
+}
+
+#[tauri::command]
+fn roblox_disconnect(p: S<'_>) {
+    roblox(&p).disconnect();
+}
+
 #[tauri::command]
 async fn store_search(p: S<'_>, term: String) -> Result<Value, String> {
     Ok(json!(pulse_core::steamweb::search(&p.client, &term).await?))
@@ -1854,7 +1907,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_first, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, settings_export, settings_import, boot_ok, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, play_stats, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, roblox_status, roblox_games, roblox_play, roblox_recent, roblox_account, roblox_connect, roblox_disconnect, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, play_stats, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .build(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer")

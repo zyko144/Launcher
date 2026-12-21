@@ -638,3 +638,23 @@ small.online { color: #57cbde !important; }
 .rail.dragging .rail-btn.over { color: #05060a; transition: none; }
 .rail-drop { position: absolute; left: 6px; top: 0; width: 44px; height: 44px; margin-top: -22px; z-index: 0; pointer-events: none; border-radius: 50%; background: #fff; box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 70%, transparent); }
 .rail-label { position: absolute; left: calc(100% + 14px); transform: translateY(-50%); padding: 7px 12px; border-radius: 10px; background: rgba(20, 22, 30, 0.92); border: 1px solid var(--line); font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; transition: top 0.18s var(--ease); }
+
+/* ---- Roblox : moteur officiel installé par Pulse, compte par pseudo, jeux récents ---- */
+.rbx-bar, .rbx-account { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--radius); margin: 0 0 14px; }
+.rbx-mark, .rbx-avatar { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.08); color: #fff; object-fit: cover; }
+.rbx-avatar { border-radius: 50%; }
+.rbx-state, .rbx-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rbx-state span, .rbx-who span, .rbx-muted { color: var(--muted); font-size: 12.5px; }
+.rbx-progress { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; margin-top: 4px; }
+.rbx-progress i { display: block; height: 100%; background: #fff; border-radius: 4px; }
+.rbx-connect { display: flex; align-items: center; gap: 14px; width: 100%; }
+.rbx-connect .field input { width: 170px; }
+.rbx-connect .btn-play { height: 40px; padding: 0 18px; }
+.rbx-card { flex: initial; }
+.rbx-card .s-img { position: relative; }
+.rbx-play { position: absolute; right: 10px; bottom: 10px; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #05060a; opacity: 0; transform: translateY(6px) scale(0.9); transition: opacity 0.25s var(--ease), transform 0.25s var(--ease); }
+.rbx-card:hover .rbx-play, .rbx-card.on .rbx-play { opacity: 1; transform: none; }
+.rbx-card:disabled { cursor: progress; opacity: 0.6; }
+.rbx-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #3ecf8e; margin-right: 6px; vertical-align: 1px; box-shadow: 0 0 6px #3ecf8e; }
+.rbx-card .s-img { aspect-ratio: 16 / 9; }
+.rbx-recent { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(230px, calc((100% - 64px) / 5)); overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
