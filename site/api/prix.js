@@ -75,6 +75,7 @@ async function igPrice(url) {
   const disc = html.match(/class="[^"]*\bdiscount(?:ed)?\b[^"]*"[^>]*>\s*-?\s*(\d{1,2})\s*%/);
   if (disc) cut = +disc[1];
   if (cut == null && price != null && regular) cut = Math.max(0, Math.round((1 - price / regular) * 100));
+  if (regular == null && cut > 0 && price != null) regular = Math.round((price / (1 - cut / 100)) * 100) / 100;
   const title = (html.match(/<h1[^>]*>([^<]+)<\/h1>/) || [])[1];
   const data = price != null ? { shop: 'Instant Gaming', price, regular, cut, currency, url, inStock, title: title && title.trim(), reseller: true } : null;
   pageCache.set(url, { at: Date.now(), data });
