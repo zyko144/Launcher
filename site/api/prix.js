@@ -120,6 +120,9 @@ const coreOf = (title) => { const t = tokens(title), k = t.filter((w) => !EDITIO
 const clean = (s) => String(s).replace(/[™®©]/g, '').replace(/\s+/g, ' ').trim();
 const toRoman = (t) => { const r = Object.assign(Object.create(null), Object.fromEntries(Object.entries(ROMAN).map(([a, b]) => [b, a]))); return t.map((w, i) => (i && r[w]) || w); };
 
+// Jeux très joués absents de Steam ou d'Instant Gaming : seulement pour corriger les fautes de frappe.
+const KNOWN = ['Rocket League', 'Fortnite', 'Minecraft', 'Valorant', 'League of Legends', 'Roblox', 'Genshin Impact', 'Fall Guys', 'World of Warcraft', 'Hearthstone', 'Honkai Star Rail', 'Zenless Zone Zero', 'Escape from Tarkov', 'Teamfight Tactics', 'Alan Wake 2', 'Kingdom Hearts III', 'Trackmania', 'StarCraft II', 'Heroes of the Storm', 'Diablo II Resurrected', 'Warcraft III Reforged'].map((title) => ({ title, t: tokens(title) }));
+
 let igLoading = null;
 async function loadIgIndex() {
   if (igIndex && Date.now() - igIndexAt < DAY) return igIndex;
@@ -251,7 +254,7 @@ async function resolve(q, igJob) {
   let [up, index] = await Promise.all([ask(terms), within(igJob, 9000).catch(() => [])]);
   let want = full, top = rank(full);
   if (!top.length && full.join() !== raw.join()) { const r = rank(raw); if (r.length) { want = raw; top = r; } }
-  let ig = igBest(index, want);
+  const ig = igBest([...index, ...KNOWN], want);
   // Faute de frappe : Steam ne trouve rien, le catalogue d'Instant Gaming corrige le titre et on redemande à Steam.
   const weak = !top.length || top[0].s < 75;
   if (weak && ig.length && (!top.length || ig[0].s > top[0].s)) {
@@ -265,13 +268,13 @@ async function resolve(q, igJob) {
     top = rank(want);
   }
   const hit = top[0] && (!ig[0] || top[0].s >= ig[0].s - 12) ? top[0] : null;
-  const title = hit ? clean(hit.it.name) : ig[0] ? toRoman(ig[0].it.t.filter((w) => !EDITION.has(w))).map((w) => (ROMAN[w] ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(' ') : null;
+  const title = hit ? clean(hit.it.name) : ig[0] ? ig[0].it.title || toRoman(ig[0].it.t.filter((w) => !EDITION.has(w))).map((w) => (ROMAN[w] ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(' ') : null;
   const core = title ? coreOf(title) : want;
   const seen = new Set([core.join(' ')]);
   const suggestions = [];
   for (const x of top) {
     const k = coreOf(x.it.name).join(' ');
-    if (seen.has(k) || DLC.test(k)) continue;
+    if (seen.has(k) || DLC.test(k) || !same(meaning(want)[0], meaning(tokens(x.it.name))[0])) continue; // même début de titre : pas de jeux sans rapport
     seen.add(k);
     suggestions.push({ title: clean(x.it.name), image: x.it.tiny_image || null });
     if (suggestions.length === 6) break;
@@ -309,7 +312,7 @@ export default async function handler(req, res) {
   let title = g.title;
   done.forEach((d, i) => {
     const n = names[i];
-    if (d.status === 'rejected') { sources[n] = 'indisponible'; return; }
+    if (d.status === 'rejected') { sources[n] = 'indisponible'; console.error(n, d.reason && d.reason.message); return; }
     const v = d.value;
     if (!v) { sources[n] = n === 'autres' ? 'désactivé' : 'introuvable'; return; }
     sources[n] = 'ok';
