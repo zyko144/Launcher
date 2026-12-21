@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#000000">
 <meta property="og:title" content="Pulse — tous tes jeux PC, un seul endroit">
 <meta property="og:description" content="Steam, Epic Games, GOG, EA, Ubisoft, Rockstar, Battle.net et Riot réunis. Léger, rapide, vérifié par plus de 60 antivirus.">
-<meta property="og:image" content="pulse-accueil.jpg">
+<meta property="og:image" content="pulse-hades.jpg">
 <link rel="icon" href="pulse-p.png">
 <style>
 /* Polices hébergées avec le site (rien n'est envoyé à Google). */
@@ -162,6 +162,14 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 .hero .stores span { color: var(--gray) !important; }
 .final { padding: 160px 0 140px; }
 @media (max-width: 860px) { .feats { grid-template-columns: repeat(2, 1fr); gap: 36px 16px; } }
+
+/* Capture cliquable, affichée en grand */
+.shot-btn { display: block; width: 100%; padding: 0; cursor: zoom-in; font: inherit; color: inherit; }
+.lightbox { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.86); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); cursor: zoom-out; animation: lbin 0.35s var(--ease); }
+.lightbox[hidden] { display: none; }
+.lightbox img { max-width: min(1600px, 100%); max-height: 100%; border-radius: 14px; box-shadow: 0 40px 120px rgba(0, 0, 0, 0.8); }
+.lb-close { position: absolute; top: 18px; right: 18px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 16px; cursor: pointer; }
+@keyframes lbin { from { opacity: 0; } }
 </style>
 </head>
 <body>
@@ -189,7 +197,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="meta reveal" id="meta">Windows 10 et 11 · 64 bits</div>
     </div>
     <div class="wide">
-      <div class="frame zoom"><img src="pulse-accueil.jpg" alt="L'accueil de Pulse" width="1437" height="858" fetchpriority="high"></div>
+      <button class="frame zoom shot-btn" id="shot" aria-label="Voir l'aperçu en grand"><img src="pulse-hades.jpg" alt="La page d'un jeu dans Pulse" width="1437" height="858" fetchpriority="high"></button>
     </div>
     <div class="wrap">
       <div class="stores reveal"><span>Steam</span><span>Epic Games</span><span>GOG</span><span>EA</span><span>Ubisoft</span><span>Rockstar</span><span>Battle.net</span><span>Riot</span></div>
@@ -248,6 +256,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     </div>
   </section>
 </main>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Aperçu de Pulse en grand" hidden><img src="pulse-hades.jpg" alt="La page d'un jeu dans Pulse"><button class="lb-close" aria-label="Fermer">✕</button></div>
 
 <footer>
   <div class="wrap">
@@ -320,6 +330,13 @@ document.addEventListener('click', (e) => {
   if (!b || !navigator.clipboard) return;
   navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'Copiée ✓'; setTimeout(() => { b.textContent = "Copier l'empreinte"; }, 1600); });
 });
+
+// Capture en grand : clic pour ouvrir, clic ou Échap pour fermer.
+const lb = document.getElementById('lightbox');
+document.getElementById('shot').addEventListener('click', () => { lb.hidden = false; document.body.style.overflow = 'hidden'; lb.querySelector('.lb-close').focus(); });
+const closeLb = () => { lb.hidden = true; document.body.style.overflow = ''; document.getElementById('shot').focus(); };
+lb.addEventListener('click', closeLb);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lb.hidden) closeLb(); });
 </script>
 </body>
 </html>
