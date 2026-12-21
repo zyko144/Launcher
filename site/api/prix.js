@@ -116,6 +116,11 @@ export function score(want, title) {
 const GOOD = 55;
 const best = (list, want, titleOf) => list.map((it, i) => ({ it, s: score(want, titleOf(it)) - i * 0.15 })).filter((x) => x.s >= GOOD).sort((a, b) => b.s - a.s);
 const coreOf = (title) => { const t = tokens(title), k = t.filter((w) => !EDITION.has(w)); return k.length ? k : t; };
+// Le même jeu dans une autre boutique : aucun mot en plus, à part l'édition (« Hades » n'est pas « Hades' Star »).
+export function sameGame(core, title) {
+  const q = meaning(core), t = meaning(Array.isArray(title) ? title : tokens(title));
+  return t.every((w) => EDITION.has(w) || /^(19|20)\d\d$/.test(w) || q.some((x) => same(x, w) || same(w, x))) || dist(q.join(''), t.join(''), 1) <= 1;
+}
 // Titre propre à afficher : sans ™ ni ®.
 const clean = (s) => String(s).replace(/[™®©]/g, '').replace(/\s+/g, ' ').trim();
 const toRoman = (t) => { const r = Object.assign(Object.create(null), Object.fromEntries(Object.entries(ROMAN).map(([a, b]) => [b, a]))); return t.map((w, i) => (i && r[w]) || w); };
@@ -213,11 +218,11 @@ async function steamPrice(it) {
   return d && d.success && d.data.is_free ? row(0, 0, true) : null;
 }
 
-async function gog(q, want) {
+async function gog(q, want, strict) {
   const r = await fetch(`https://catalog.gog.com/v1/catalog?limit=10&query=like:${encodeURIComponent(q)}&order=desc:score&productType=in:game,pack&countryCode=FR&locale=fr-FR&currencyCode=EUR`, { headers: { 'User-Agent': UA } });
   if (!r.ok) throw new Error(`gog ${r.status}`);
   const j = await r.json();
-  const [hit] = best((j.products || []).filter((x) => x.price && x.price.finalMoney), want, (x) => x.title);
+  const [hit] = best((j.products || []).filter((x) => x.price && x.price.finalMoney), want, (x) => x.title).filter((x) => !strict || sameGame(want, x.it.title));
   if (!hit) return null;
   const { it } = hit;
   const price = +it.price.finalMoney.amount, regular = +(it.price.baseMoney || it.price.finalMoney).amount;
@@ -225,7 +230,7 @@ async function gog(q, want) {
 }
 
 const EPIC_Q = `query s($k:String,$c:String!){Catalog{searchStore(keywords:$k,country:$c,locale:"fr",category:"games/edition/base|games/edition",count:10){elements{title productSlug urlSlug offerMappings{pageSlug pageType} catalogNs{mappings(pageType:"productHome"){pageSlug}} price(country:$c){totalPrice{discountPrice originalPrice currencyCode currencyInfo{decimals}}}}}}}`;
-async function epic(q, want) {
+async function epic(q, want, strict) {
   const r = await fetch('https://store.epicgames.com/graphql', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
     body: JSON.stringify({ query: EPIC_Q, variables: { k: q, c: 'FR' } }),
@@ -233,7 +238,7 @@ async function epic(q, want) {
   if (!r.ok) throw new Error(`epic ${r.status}`);
   const j = await r.json();
   const els = (((j.data || {}).Catalog || {}).searchStore || {}).elements || [];
-  const [hit] = best(els.filter((x) => x.price && x.price.totalPrice), want, (x) => x.title);
+  const [hit] = best(els.filter((x) => x.price && x.price.totalPrice), want, (x) => x.title).filter((x) => !strict || sameGame(want, x.it.title));
   if (!hit) return null;
   const { it } = hit;
   const tp = it.price.totalPrice, d = 10 ** ((tp.currencyInfo && tp.currencyInfo.decimals) || 2);
@@ -257,7 +262,7 @@ async function resolve(q, igJob) {
   const rank = (want) => best([...found.values()], want, (x) => x.name);
   let [up, index] = await Promise.all([ask(terms), within(igJob, 9000).catch(() => [])]);
   let want = full, top = rank(full);
-  if (!top.length && full.join() !== raw.join()) { const r = rank(raw); if (r.length) { want = raw; top = r; } }
+  if (!top.length && full.join() !== raw.join() && !igBest([...index, ...KNOWN], full).length) { const r = rank(raw); if (r.length) { want = raw; top = r; } }
   const ig = igBest([...index, ...KNOWN], want);
   // Faute de frappe : Steam ne trouve rien, le catalogue d'Instant Gaming corrige le titre et on redemande à Steam.
   const weak = !top.length || top[0].s < 75;
@@ -296,11 +301,11 @@ export default async function handler(req, res) {
   const key = process.env.ITAD_API_KEY;
   const g = await resolve(q, loadIgIndex());
   const text = g.core.join(' ');
-  const [ig] = igBest(g.index, g.core);
+  const [ig] = igBest(g.index, g.core).filter((x) => !g.title || sameGame(g.core, x.it.t));
   // Certaines boutiques n'écrivent que « V », d'autres que « 5 » : on essaie les deux.
   const both = async (shop) => {
     const forms = [...new Set([toRoman(g.core).join(' '), text])];
-    const r = await Promise.allSettled(forms.map((f) => shop(f, g.core)));
+    const r = await Promise.allSettled(forms.map((f) => shop(f, g.core, !!g.title)));
     const ok = r.find((x) => x.status === 'fulfilled' && x.value);
     if (ok) return ok.value;
     if (r.every((x) => x.status === 'rejected')) throw r[0].reason;
@@ -310,7 +315,7 @@ export default async function handler(req, res) {
   const spelled = g.title ? norm(g.title).split(' ').filter((w) => !EDITION.has(w)).join(' ') || text : text;
   const jobs = {
     steam: g.steam ? steamPrice(g.steam) : g.up ? Promise.resolve(null) : Promise.reject(new Error('steam')),
-    gog: both(gog), epic: epic(spelled, g.core), instantGaming: ig ? igPrice(ig.it.url) : Promise.resolve(null), autres: key ? itad(g.title || text, key) : Promise.resolve(null),
+    gog: both(gog), epic: epic(spelled, g.core, !!g.title), instantGaming: ig ? igPrice(ig.it.url) : Promise.resolve(null), autres: key ? itad(g.title || text, key) : Promise.resolve(null),
   };
   const names = Object.keys(jobs);
   const done = await Promise.allSettled(names.map((n) => within(jobs[n], 12000)));
