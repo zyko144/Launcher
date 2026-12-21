@@ -324,6 +324,7 @@ const mo = (b) => `${(b / 1048576).toFixed(1).replace('.', ',')} Mo`;
 // Ce que veut dire le nom d'une détection, en mots simples (d'après les termes utilisés par les antivirus).
 function explain(label) {
   const l = label.toLowerCase();
+  if (/!ml\b/.test(l)) return 'Le « !ml » à la fin veut dire « machine learning » : c\'est une supposition de l\'intelligence artificielle de l\'antivirus, pas un virus trouvé dans le fichier. Le nom « Trojan » est un classement automatique, souvent une fausse alerte pour les programmes récents et pas signés.';
   if (/pua|pup|unwanted|riskware|adware|not-a-virus|hacktool/.test(l)) return 'Classé « programme potentiellement indésirable » : ce n\'est pas un virus. Pulse agit sur d\'autres programmes (fermer Steam, mettre un téléchargement en pause), ce qui peut expliquer ce classement.';
   if (/\bml\b|machine|\bai\b|score|confidence|unsafe|static|generic|heur|deepinstinct|malicious$/.test(l) || l === 'malicious' || l === 'suspicious') return 'Jugé à risque par une intelligence artificielle, sans qu\'aucun virus précis ne soit trouvé. Fréquent pour un programme récent et pas encore signé.';
   return 'Détection d\'après le comportement du programme, sans virus précis identifié.';
