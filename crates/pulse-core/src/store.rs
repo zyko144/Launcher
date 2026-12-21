@@ -22,7 +22,11 @@ pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, 
     /// Comptes Steam connectés au téléchargeur Steam (SteamCMD).
     pub steamcmd_accounts: Vec<String>,
     /// Vitesse de téléchargement maximale en Mo/s (0 = sans limite).
-    pub dl_limit: u32 }
+    pub dl_limit: u32,
+    /// Mises à jour de Pulse : « stable » (versions testées, par défaut) ou « beta » (chaque nouveauté).
+    pub channel: Option<String>,
+    /// Dernier changement des réglages (ms) : la version la plus récente gagne entre le PC et le compte Pulse.
+    pub changed_at: u64 }
 
 impl Settings {
     pub fn all_keys(&self) -> Vec<String> {
@@ -71,7 +75,16 @@ pub struct StoreData {
     pub wish_coming: Vec<String>,
     /// Boutique choisie pour lancer un jeu présent sur plusieurs boutiques : titre réduit → clé du jeu.
     pub preferred: BTreeMap<String, String>,
+    /// Téléchargements Epic mis en pause : ils restent en pause après un redémarrage.
+    pub epic_paused: std::collections::BTreeSet<String>,
+    /// Téléchargements du téléchargeur Steam pas finis : repris au lancement de Pulse.
+    pub steam_pending: BTreeMap<String, SteamJob>,
 }
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SteamJob { pub app_id: String, pub lib: PathBuf, pub folder: String, pub validate: bool, /// Installation neuve (pas une mise à jour) : une annulation efface ses fichiers partiels.
+    pub fresh: bool }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CloudRow { pub game_key: String, #[serde(default)] pub playtime_minutes: u64, #[serde(default)] pub pulse_minutes: u64, pub last_played: Option<String>, #[serde(default)] pub favorite: bool }
@@ -80,6 +93,37 @@ pub struct LocalStore { pub file: PathBuf, pub data: StoreData }
 
 impl StoreData {
     pub fn full_scan(&self) -> bool { self.full_scan.unwrap_or(true) }
+    pub fn beta(&self) -> bool { self.settings.channel.as_deref() == Some("beta") }
+
+    /// Réglages gardés dans le compte Pulse (rien de propre à ce PC : ni clés, ni comptes, ni dossiers).
+    pub fn portable_settings(&self) -> serde_json::Value {
+        let s = &self.settings;
+        serde_json::json!({ "at": s.changed_at, "data": {
+            "gameMode": s.game_mode, "discordStatus": s.discord_status, "discordAppId": s.discord_app_id, "autostart": s.autostart,
+            "forceFront": s.force_front, "dlLimit": s.dl_limit, "channel": s.channel, "disabledPlatforms": s.disabled_platforms, "preferred": self.preferred } })
+    }
+
+    /// Réglages du compte Pulse appliqués s'ils sont plus récents que ceux du PC. Renvoie true s'ils ont été pris.
+    pub fn apply_portable(&mut self, v: &serde_json::Value) -> bool {
+        let at = v.get("at").and_then(|x| x.as_u64()).unwrap_or(0);
+        let Some(d) = v.get("data") else { return false };
+        if at <= self.settings.changed_at { return false; }
+        let b = |k: &str| d.get(k).and_then(|x| x.as_bool());
+        let s = &mut self.settings;
+        if let Some(x) = b("gameMode") { s.game_mode = Some(x); }
+        if let Some(x) = b("discordStatus") { s.discord_status = Some(x); }
+        if let Some(x) = b("autostart") { s.autostart = Some(x); }
+        if let Some(x) = b("forceFront") { s.force_front = Some(x); }
+        if let Some(x) = d.get("discordAppId").and_then(|x| x.as_str()) { s.discord_app_id = x.chars().filter(|c| c.is_ascii_digit()).take(24).collect(); }
+        if let Some(x) = d.get("dlLimit").and_then(|x| x.as_u64()) { s.dl_limit = x.min(1000) as u32; }
+        if let Some(x) = d.get("channel").and_then(|x| x.as_str()) { if x == "beta" || x == "stable" { s.channel = Some(x.into()); } }
+        if let Some(x) = d.get("disabledPlatforms").and_then(|x| x.as_array()) { s.disabled_platforms = x.iter().filter_map(|p| p.as_str().map(String::from)).take(20).collect(); }
+        s.changed_at = at;
+        if let Some(x) = d.get("preferred").and_then(|x| x.as_object()) {
+            for (k, v) in x.iter().take(5000) { if let Some(v) = v.as_str() { self.preferred.insert(k.clone(), v.to_string()); } }
+        }
+        true
+    }
     /// Compte principal : celui choisi, sinon le premier relié.
     pub fn primary(&self) -> Option<&SteamLink> {
         self.steam_primary.as_ref().and_then(|p| self.steam_accounts.iter().find(|a| &a.steam_id == p))
@@ -90,7 +134,11 @@ impl StoreData {
 
 impl LocalStore {
     pub fn open(file: PathBuf) -> Self {
-        let mut data: StoreData = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let text = fs::read_to_string(&file).ok();
+        let parsed: Option<StoreData> = text.as_deref().and_then(|t| serde_json::from_str(t).ok());
+        // Fichier illisible : gardé de côté au lieu d'être écrasé par des données vides à la prochaine sauvegarde.
+        if text.as_deref().map(|t| !t.trim().is_empty()).unwrap_or(false) && parsed.is_none() { let _ = fs::copy(&file, file.with_extension("json.illisible")); }
+        let mut data: StoreData = parsed.unwrap_or_default();
         if let Some(old) = data.steam.take() { if data.steam_accounts.iter().all(|a| a.steam_id != old.steam_id) { data.steam_accounts.push(old); } }
         if data.version < 2 {
             // Les anciennes versions ont mélangé les heures de tous les comptes du PC : on repart propre.
@@ -114,6 +162,8 @@ impl LocalStore {
         self.data.last_played.insert(key.into(), crate::model::now_iso());
         self.save();
     }
+    /// Un réglage a changé sur ce PC (pour la synchronisation avec le compte Pulse).
+    pub fn touch_settings(&mut self) { self.data.settings.changed_at = crate::model::now_ms(); }
     pub fn mark_played(&mut self, key: &str) { self.data.last_played.insert(key.into(), crate::model::now_iso()); self.save(); }
     /// Données du compte Pulse : on garde le plus grand temps de jeu et la date la plus récente.
     pub fn merge(&mut self, rows: &[CloudRow]) {
@@ -129,5 +179,34 @@ impl LocalStore {
             }
         }
         self.save();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reglages_du_compte_plus_recents_seulement() {
+        let mut pc = StoreData::default();
+        pc.settings.changed_at = 100;
+        pc.settings.steam_api_key = "secret".into();
+        let mut other = StoreData::default();
+        other.settings.changed_at = 200;
+        other.settings.dl_limit = 20;
+        other.settings.channel = Some("beta".into());
+        other.settings.steam_api_key = "autre".into();
+        other.preferred.insert("rocketleague".into(), "epic:Sugar".into());
+        let v = other.portable_settings();
+        assert!(v.to_string().find("autre").is_none(), "jamais de clé dans le compte");
+        assert!(pc.apply_portable(&v));
+        assert_eq!(pc.settings.dl_limit, 20);
+        assert!(pc.beta());
+        assert_eq!(pc.settings.steam_api_key, "secret");
+        assert_eq!(pc.preferred.get("rocketleague").map(String::as_str), Some("epic:Sugar"));
+        // Plus ancien que le PC : ignoré.
+        other.settings.changed_at = 150;
+        other.settings.dl_limit = 5;
+        assert!(!pc.apply_portable(&other.portable_settings()));
+        assert_eq!(pc.settings.dl_limit, 20);
     }
 }

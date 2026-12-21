@@ -284,8 +284,8 @@ impl Library {
             let tracked = keys.iter().filter(|k| !k.starts_with("steam:")).map(|k| *s.pulse_minutes.get(k).unwrap_or(&0)).max().unwrap_or(0);
             let playtime = all.iter().map(|x| x.playtime_store_minutes).max().unwrap_or(0).max(tracked);
             let last_played = keys.iter().filter_map(|k| s.last_played.get(k).cloned()).chain(all.iter().filter_map(|x| x.last_played_store.clone())).max();
-            let mut also: Vec<String> = twins.iter().map(|t| t.platform.clone()).filter(|p| *p != g.platform).collect();
-            also.dedup();
+            let mut also: Vec<String> = vec![];
+            for t in &twins { if t.platform != g.platform && !also.contains(&t.platform) { also.push(t.platform.clone()); } }
             GameView {
                 key: g.key.clone(), title: g.title.clone().unwrap_or_default(), platform: g.platform.clone(), also_on: also,
                 installed: g.installed, installing: g.installing, can_install: g.install.is_some(), can_launch: g.launch.is_some(),

@@ -124,7 +124,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
     if (!game) return;
     let alive = true;
     setInfo(null); setMore(false);
-    (api.details ? api.details(game.key) : Promise.resolve({ found: false })).then((d) => { if (alive) setInfo(d || { found: false }); });
+    (api.details ? api.details(game.key) : Promise.resolve({ found: false })).then((d) => { if (alive) setInfo(d || { found: false }); }).catch(() => { if (alive) setInfo({ found: false }); });
     return () => { alive = false; };
   }, [game && game.key]);
 
@@ -149,7 +149,7 @@ export function Game({ game, state, progress, onPlay, onInstall, onFavorite, bac
   const currentWp = game.art.wallpaper ? 'custom' : 'default';
   const pickWp = async (w) => {
     setBusyWp(w.id);
-    await api.setWallpaper(game.key, w.id === 'default' ? null : w.id);
+    try { await api.setWallpaper(game.key, w.id === 'default' ? null : w.id); } catch {}
     setBusyWp(null);
   };
 

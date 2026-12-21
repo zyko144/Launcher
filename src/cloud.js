@@ -61,6 +61,20 @@ export async function cloudArgs() {
   return s ? { url: URL, key: KEY, token: s.access_token, uid: s.user.id } : null;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Réglages de Pulse gardés dans le compte (fichier privé du joueur) : retrouvés sur un autre PC.
+const SETTINGS_FILE = (uid) => `${uid}/_reglages.json`;
+export async function pullSettings(uid) {
+  const { data, error } = await supabase.storage.from('pulse-saves').download(SETTINGS_FILE(uid));
+  if (error || !data) return null;
+  try { return JSON.parse(await data.text()); } catch { return null; }
+}
+export async function pushSettings(uid, value) {
+  const body = new Blob([JSON.stringify(value)], { type: 'application/json' });
+  await supabase.storage.from('pulse-saves').upload(SETTINGS_FILE(uid), body, { upsert: true, contentType: 'application/json', cacheControl: '0' });
+}
+
 // Amis Pulse : présence (« joue à … »), demandes par pseudo.
 let playing = null;
 export async function setPresence(game) {
@@ -86,7 +100,7 @@ export async function pulseFriendRespond(other, accept) {
 export async function pulseMessages(friendId) {
   const { data: s } = await supabase.auth.getSession();
   const me = s.session && s.session.user.id;
-  if (!me) return [];
+  if (!me || !UUID.test(String(friendId))) return [];
   const { data, error } = await supabase.from('pulse_messages').select('id,from_id,body,created_at')
     .or(`and(from_id.eq.${me},to_id.eq.${friendId}),and(from_id.eq.${friendId},to_id.eq.${me})`).order('created_at', { ascending: false }).limit(100);
   if (error) throw error;
@@ -95,6 +109,8 @@ export async function pulseMessages(friendId) {
 }
 export async function pulseSend(friendId, body) {
   const { data: s } = await supabase.auth.getSession();
+  if (!s.session) throw new Error('Connecte-toi à ton compte Pulse.');
+  if (!UUID.test(String(friendId))) throw new Error('Ami introuvable.');
   const { error } = await supabase.from('pulse_messages').insert({ from_id: s.session.user.id, to_id: friendId, body: body.slice(0, 2000) });
   if (error) throw error;
 }

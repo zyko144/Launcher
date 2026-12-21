@@ -292,11 +292,18 @@ function PlaySettings() {
 // ---------- Mises à jour ----------
 function Updates({ update, onUpdate, updating, onCheckUpdate }) {
   const [v, setV] = useState('');
-  useEffect(() => { api.getSettings().then((s) => setV(s.version || '')); }, []);
+  const [channel, setChannel] = useState('stable');
+  useEffect(() => { api.getSettings().then((s) => { setV(s.version || ''); setChannel(s.channel || 'stable'); }).catch(() => {}); }, []);
+  const pickChannel = async (c) => { setChannel(c); await api.setSettings({ channel: c }).catch(() => {}); onCheckUpdate(); };
   return (
     <Panel>
       <h2>Mises à jour</h2>
-      <p>Pulse {v}{update && update.current ? ` (${update.current})` : ''} · vérifie tout seul au démarrage et toutes les 30 minutes.</p>
+      <p>Pulse {v}{update && update.current ? ` (${update.current})` : ''} · vérifie tout seul au démarrage et toutes les 30 minutes. Si une nouvelle version ne démarre pas, l'ancienne revient toute seule.</p>
+      <div className="chan" role="radiogroup" aria-label="Canal des mises à jour">
+        <button role="radio" aria-checked={channel === 'stable'} className={channel === 'stable' ? 'on' : ''} onClick={() => pickChannel('stable')}>Stable<small>versions testées</small></button>
+        <button role="radio" aria-checked={channel === 'beta'} className={channel === 'beta' ? 'on' : ''} onClick={() => pickChannel('beta')}>Bêta<small>chaque nouveauté en premier</small></button>
+      </div>
+      {update && update.failed && <p className="fine">La dernière version n'a pas démarré sur ce PC : Pulse est revenu à la précédente et attend la suivante.</p>}
       <div className="row">
         {update && update.available
           ? <button className="btn-play small-play" onClick={onUpdate} disabled={updating}><Icon name="download" size={16} />{updating ? 'Mise à jour…' : 'Installer la mise à jour'}</button>

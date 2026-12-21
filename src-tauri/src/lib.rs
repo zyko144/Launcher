@@ -226,6 +226,28 @@ fn sysinfo_free(p: &std::path::Path) -> u64 {
     pulse_core::launcher::disk_free(p).0
 }
 
+/// Téléchargements Epic pas finis à la fermeture de Pulse : repris au démarrage, là où ils en étaient.
+/// Une installation mise en pause reste en pause. Une mise à jour en pause est oubliée : elle se refait au lancement du jeu,
+/// pour que le jeu reste toujours jouable.
+fn resume_epic_downloads(p: &Arc<Pulse>) {
+    let (pending, paused): (Vec<(String, String)>, HashSet<String>) = { let s = p.store.lock().unwrap(); (s.data.epic_pending.clone().into_iter().collect(), s.data.epic_paused.iter().cloned().collect()) };
+    for (key, folder) in pending {
+        let folder = PathBuf::from(folder);
+        match p.library.find(&key) {
+            Some(g) if !g.installed => {
+                // Installation neuve : marquée « neuve » pour qu'une annulation efface bien les fichiers partiels.
+                let job = EpicJob { pid: Arc::new(Mutex::new(None)), folder: folder.clone(), paused: paused.contains(&key), fresh: true, verify: false, bumped: false };
+                p.epic_jobs.lock().unwrap().insert(key.clone(), job);
+                if paused.contains(&key) {
+                    let _ = p.app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0, "paused": true, "via": "epic", "note": "En pause" } }));
+                } else { start_epic_install(p.clone(), g, folder); }
+            }
+            Some(g) if g.installed && !paused.contains(&key) && g.install_dir.is_some() => start_epic_job(p.clone(), g, folder, false),
+            _ => { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&key); s.data.epic_paused.remove(&key); s.save(); }
+        }
+    }
+}
+
 /// Téléchargement Epic par Pulse (Legendary) avec progression, pause (arrêt) et reprise.
 fn start_epic_install(p: Arc<Pulse>, g: Game, folder: PathBuf) { start_epic_job(p, g, folder, false) }
 
@@ -248,7 +270,8 @@ async fn game_stop(p: S<'_>, key: String) -> Result<bool, String> {
     p.runner.forget(&key);
     LAUNCHING.lock().unwrap().remove(&key);
     if let Some(dir) = g.install_dir.clone() { let _ = tokio::task::spawn_blocking(move || pulse_core::launcher::stop_in(&dir)).await; }
-    let _ = p.app.emit("game:state", json!({ "key": key, "state": "idle" }));
+    // Par le suivi des jeux : le mode jeu, le statut Discord et la sauvegarde de fin de partie suivent aussi.
+    (p.runner.on_state)(&key, "idle");
     Ok(true)
 }
 
@@ -270,8 +293,7 @@ fn watch_eac(p: Arc<Pulse>, g: Game) {
                 if text.contains("Launcher finished with: 301") { return; }
                 if text.contains("Launcher finished with: 210") || text.contains("finished with: 2") && text.contains("Terminating with: 2") {
                     log_to(&p.data_dir, &format!("anti-triche {} : jeu non reconnu → réparation", g.store_id));
-                    p.runner.forget(&g.key);
-                    let _ = p.app.emit("game:state", json!({ "key": g.key, "state": "idle" }));
+                    if p.runner.forget(&g.key) { (p.runner.on_state)(&g.key, "idle"); }
                     if UPDATE_FAILED.lock().unwrap().contains(&g.key) { return; }
                     UPDATE_FAILED.lock().unwrap().insert(g.key.clone());
                     if let Some(dir) = g.install_dir.clone().map(PathBuf::from) {
@@ -345,7 +367,7 @@ async fn game_update(p: S<'_>, key: String) -> Result<String, String> {
 }
 
 fn start_epic_job(p: Arc<Pulse>, g: Game, folder: PathBuf, verify: bool) {
-    { let mut s = p.store.lock().unwrap(); s.data.epic_pending.insert(g.key.clone(), folder.to_string_lossy().into_owned()); s.save(); }
+    { let mut s = p.store.lock().unwrap(); s.data.epic_pending.insert(g.key.clone(), folder.to_string_lossy().into_owned()); s.data.epic_paused.remove(&g.key); s.save(); }
     let pid = Arc::new(Mutex::new(None));
     let was_fresh = p.epic_jobs.lock().unwrap().get(&g.key).map(|j| j.fresh).unwrap_or(false);
     let fresh = !verify && (was_fresh || !folder.exists()) && !p.legendary.is_installed(&g.store_id);
@@ -436,6 +458,8 @@ fn download_pause(p: S<'_>, key: Option<String>, on: bool) -> bool {
             if on {
                 if let Some(id) = *job.pid.lock().unwrap() { Legendary::stop(id); }
                 if let Some(j) = p.epic_jobs.lock().unwrap().get_mut(&k) { j.paused = true; }
+                // Reste en pause même si Pulse ou le PC redémarre.
+                { let mut s = p.store.lock().unwrap(); s.data.epic_paused.insert(k.clone()); s.save(); }
             } else if let Some(g) = p.library.find(&k) {
                 start_epic_job(p.inner().clone(), g, job.folder, job.verify);
             }
@@ -480,7 +504,7 @@ async fn download_cancel(p: S<'_>, key: String) -> Result<bool, String> {
     let g = find(&p, &key)?;
     let job = p.epic_jobs.lock().unwrap().remove(&key);
     if let Some(job) = job {
-        { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&key); s.save(); }
+        { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&key); s.data.epic_paused.remove(&key); s.save(); }
         if let Some(id) = *job.pid.lock().unwrap() { Legendary::stop(id); }
         tokio::time::sleep(Duration::from_millis(800)).await;
         // Seulement un jeu neuf jamais fini : une mise à jour ou une vérification annulée garde le jeu.
@@ -598,7 +622,13 @@ async fn game_achievements(p: S<'_>, key: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn game_prefer(p: S<'_>, key: String) -> bool { p.library.prefer(&key); p.update.notify_one(); true }
+fn game_prefer(p: S<'_>, key: String) -> bool {
+    p.library.prefer(&key);
+    { let mut s = p.store.lock().unwrap(); s.touch_settings(); s.save(); }
+    p.update.notify_one();
+    let _ = p.app.emit("settings:changed", ());
+    true
+}
 
 /// Plateformes : jeux trouvés et affichage activé ou non dans la bibliothèque.
 #[tauri::command]
@@ -614,9 +644,11 @@ fn platforms_set(p: S<'_>, platform: String, enabled: bool) -> Value {
         let mut s = p.store.lock().unwrap();
         s.data.settings.disabled_platforms.retain(|d| d != &platform);
         if !enabled { s.data.settings.disabled_platforms.push(platform); }
+        s.touch_settings();
         s.save();
     }
     p.update.notify_one();
+    let _ = p.app.emit("settings:changed", ());
     platforms_status(p)
 }
 
@@ -766,13 +798,13 @@ async fn game_wallpaper(p: S<'_>, key: String, source: Option<String>) -> Result
 #[tauri::command]
 fn settings_get(p: S<'_>) -> Value {
     let s = p.store.lock().unwrap().data.settings.clone();
-    json!({ "steamGridDbKey": s.steam_grid_db_key, "version": p.app.package_info().version.to_string(), "gameMode": s.game_mode.unwrap_or(true), "discordAppId": s.discord_app_id, "discordStatus": s.discord_status.unwrap_or(true), "autostart": s.autostart.unwrap_or(true), "forceFront": s.force_front.unwrap_or(true), "dlLimit": s.dl_limit,
+    json!({ "steamGridDbKey": s.steam_grid_db_key, "version": p.app.package_info().version.to_string(), "gameMode": s.game_mode.unwrap_or(true), "discordAppId": s.discord_app_id, "discordStatus": s.discord_status.unwrap_or(true), "autostart": s.autostart.unwrap_or(true), "forceFront": s.force_front.unwrap_or(true), "dlLimit": s.dl_limit, "channel": s.channel.clone().unwrap_or_else(|| "stable".into()),
         "steamcmdAccounts": more::accounts(&p).into_iter().map(|a| json!({ "name": a.account_name, "persona": a.persona, "ready": more::ready_for(&p, &a.account_name) })).collect::<Vec<_>>() })
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SettingsPatch { steam_grid_db_key: Option<String>, game_mode: Option<bool>, discord_app_id: Option<String>, discord_status: Option<bool>, autostart: Option<bool>, force_front: Option<bool>, dl_limit: Option<u32> }
+struct SettingsPatch { steam_grid_db_key: Option<String>, game_mode: Option<bool>, discord_app_id: Option<String>, discord_status: Option<bool>, autostart: Option<bool>, force_front: Option<bool>, dl_limit: Option<u32>, channel: Option<String> }
 
 #[tauri::command]
 fn settings_set(p: S<'_>, patch: SettingsPatch) -> Value {
@@ -786,12 +818,36 @@ fn settings_set(p: S<'_>, patch: SettingsPatch) -> Value {
         if let Some(v) = patch.autostart { s.data.settings.autostart = Some(v); }
         if let Some(v) = patch.force_front { s.data.settings.force_front = Some(v); }
         if let Some(v) = patch.dl_limit { s.data.settings.dl_limit = v.min(1000); }
+        if let Some(v) = patch.channel.filter(|v| v == "beta" || v == "stable") { s.data.settings.channel = Some(v); }
+        s.touch_settings();
         if !p.demo { more::apply_startup(s.data.settings.autostart.unwrap_or(true), s.data.settings.force_front.unwrap_or(true)); }
         s.save();
     }
     if art { p.library.missing_art(); }
+    let _ = p.app.emit("settings:changed", ());
     settings_get(p)
 }
+
+/// Réglages à garder dans le compte Pulse (pour les retrouver sur un autre PC).
+#[tauri::command]
+fn settings_export(p: S<'_>) -> Value { p.store.lock().unwrap().data.portable_settings() }
+
+/// Réglages venus du compte Pulse : pris seulement s'ils sont plus récents que ceux de ce PC.
+#[tauri::command]
+fn settings_import(p: S<'_>, value: Value) -> bool {
+    let ok = {
+        let mut s = p.store.lock().unwrap();
+        let ok = s.data.apply_portable(&value);
+        if ok { s.save(); if !p.demo { more::apply_startup(s.data.settings.autostart.unwrap_or(true), s.data.settings.force_front.unwrap_or(true)); } }
+        ok
+    };
+    if ok { p.update.notify_one(); }
+    ok
+}
+
+/// La nouvelle version de Pulse a bien démarré (interface affichée) : pas de retour à l'ancienne.
+#[tauri::command]
+fn boot_ok(p: S<'_>) { let _ = fs::write(p.data_dir.join("boot-ok.txt"), BUILD_SHA.unwrap_or("dev")); }
 
 #[tauri::command]
 fn cloud_merge(p: S<'_>, rows: Vec<CloudRow>) -> bool { p.store.lock().unwrap().merge(&rows); p.update.notify_one(); true }
@@ -1424,21 +1480,43 @@ async fn platform_icons(p: S<'_>) -> Result<Value, String> {
 
 /// Commit de cette version (ajouté à la compilation par la CI).
 const BUILD_SHA: Option<&str> = option_env!("PULSE_BUILD_SHA");
-const RELEASE_API: &str = "https://api.github.com/repos/zyko144/launcher/releases/tags/dernier";
+const RELEASES: &str = "https://api.github.com/repos/zyko144/launcher/releases/tags/";
+
+/// Dernière version publiée pour le canal choisi : « stable » (testée) ou « dernier » (bêta, chaque nouveauté).
+/// Tant qu'aucune version stable n'existe, la bêta sert de stable.
+async fn latest_release(p: &Pulse) -> Result<Value, String> {
+    let beta = p.store.lock().unwrap().data.beta();
+    for tag in if beta { vec!["dernier"] } else { vec!["stable", "dernier"] } {
+        let r = p.client.get(format!("{RELEASES}{tag}")).header("Accept", "application/vnd.github+json").send().await.map_err(err)?;
+        if r.status().as_u16() == 404 { continue; }
+        if !r.status().is_success() { return Err(format!("github {}", r.status())); }
+        return r.json().await.map_err(err);
+    }
+    Err("aucune version publiée".into())
+}
+
+/// Commit d'une version, lu dans son nom : « Pulse 0.5.0 (abc1234) ».
+fn release_sha(r: &Value) -> String {
+    let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    name.rsplit_once('(').and_then(|(_, s)| s.strip_suffix(')')).unwrap_or("").trim().to_string()
+}
 
 /// Compare cette version à la dernière publiée sur GitHub (Release « dernier »).
 #[tauri::command]
 async fn update_check(p: S<'_>) -> Result<Value, String> {
     let current = BUILD_SHA.unwrap_or("").to_string();
-    let r: Value = p.client.get(RELEASE_API).header("Accept", "application/vnd.github+json").send().await.map_err(err)?.json().await.map_err(err)?;
-    // Le nom de la Release contient le commit : « Pulse 0.5.0 (abc1234) ».
-    let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let target = name.rsplit_once('(').and_then(|(_, s)| s.strip_suffix(')')).unwrap_or("").trim().to_string();
+    let r = latest_release(&p).await?;
+    let target = release_sha(&r);
     let current: String = current.chars().take(7).collect();
+    // Version qui n'a pas réussi à démarrer sur ce PC (Pulse est revenu tout seul à l'ancienne) : plus proposée.
+    let failed = fs::read_to_string(p.data_dir.join("update-failed.txt")).unwrap_or_default().trim().chars().take(7).collect::<String>();
+    let failed_here = failed.len() == 7 && target.starts_with(&failed);
     let setup = r.get("assets").and_then(|a| a.as_array()).and_then(|a| a.iter().find(|x| x.get("name").and_then(|n| n.as_str()).map(|n| n.starts_with("Pulse-Setup")).unwrap_or(false))).and_then(|x| x.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
-    let available = current.len() == 7 && target.len() >= 7 && !target.starts_with(&current) && setup.is_some();
+    let available = current.len() == 7 && target.len() >= 7 && !target.starts_with(&current) && setup.is_some() && !failed_here;
     Ok(json!({
         "available": available,
+        "failed": failed_here,
+        "channel": if p.store.lock().unwrap().data.beta() { "beta" } else { "stable" },
         "current": current.chars().take(7).collect::<String>(),
         "latest": target.chars().take(7).collect::<String>(),
         "name": r.get("name").and_then(|v| v.as_str()),
@@ -1452,7 +1530,8 @@ async fn update_check(p: S<'_>) -> Result<Value, String> {
 async fn update_install(p: S<'_>, url: String) -> Result<bool, String> {
     if !url.starts_with("https://github.com/zyko144/") { return Err("Adresse de mise à jour refusée.".into()); }
     // Empreinte publiée par GitHub pour ce fichier : un fichier modifié en route n'est jamais lancé.
-    let rel: Value = p.client.get(RELEASE_API).header("Accept", "application/vnd.github+json").send().await.map_err(err)?.json().await.map_err(err)?;
+    let rel = latest_release(&p).await?;
+    let target_sha = release_sha(&rel);
     let expected = rel.get("assets").and_then(|a| a.as_array()).and_then(|a| a.iter().find(|x| x.get("browser_download_url").and_then(|u| u.as_str()) == Some(url.as_str())))
         .and_then(|x| x.get("digest")).and_then(|d| d.as_str()).and_then(|d| d.strip_prefix("sha256:")).map(|d| d.to_lowercase());
     let bytes = p.client.get(&url).timeout(Duration::from_secs(600)).send().await.map_err(err)?.bytes().await.map_err(err)?;
@@ -1471,10 +1550,20 @@ async fn update_install(p: S<'_>, url: String) -> Result<bool, String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        // Copie de la version actuelle : si la nouvelle ne démarre pas en 90 s, elle est remise en place toute seule.
+        let current = std::env::current_exe().map_err(err)?;
+        let backup = dir.join("pulse-precedent.exe");
+        fs::copy(&current, &backup).map_err(|_| "Impossible de préparer la mise à jour.".to_string())?;
+        let installed = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Pulse").join("pulse.exe")).filter(|x| x.exists()).unwrap_or_else(|| current.clone());
+        let ok_file = p.data_dir.join("boot-ok.txt");
+        let _ = fs::remove_file(&ok_file);
+        let _ = fs::remove_file(p.data_dir.join("update-failed.txt"));
         let script = dir.join("maj.cmd");
+        // « ping » pour attendre : « timeout » ne marche pas sans fenêtre de console.
         let body = format!(
-            "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nstart \"\" /wait \"{}\" /P\r\nif exist \"%LOCALAPPDATA%\\Pulse\\Pulse.exe\" (start \"\" \"%LOCALAPPDATA%\\Pulse\\Pulse.exe\") else if exist \"%LOCALAPPDATA%\\Pulse\\pulse.exe\" (start \"\" \"%LOCALAPPDATA%\\Pulse\\pulse.exe\")\r\n",
-            setup.display()
+            "@echo off\r\nping -n 3 127.0.0.1 >nul\r\nstart \"\" /wait \"{setup}\" /P\r\nif exist \"{installed}\" (set \"T={installed}\") else (set \"T={current}\")\r\nstart \"\" \"%T%\"\r\nping -n 91 127.0.0.1 >nul\r\nif exist \"{ok}\" goto fin\r\ntaskkill /IM pulse.exe /F >nul 2>&1\r\nping -n 3 127.0.0.1 >nul\r\ncopy /Y \"{backup}\" \"%T%\" >nul\r\n>\"{failed}\" echo {sha}\r\nstart \"\" \"%T%\"\r\n:fin\r\n",
+            setup = setup.display(), installed = installed.display(), current = current.display(), ok = ok_file.display(), backup = backup.display(),
+            failed = p.data_dir.join("update-failed.txt").display(), sha = target_sha.chars().filter(|c| c.is_ascii_alphanumeric()).take(40).collect::<String>()
         );
         fs::write(&script, body).map_err(err)?;
         std::process::Command::new("cmd").args(["/c", &script.to_string_lossy()]).creation_flags(0x0800_0000).spawn().map_err(err)?;
@@ -1732,13 +1821,10 @@ pub fn run() {
                     for (id, persona) in accs { connect_steam(&p, id, persona).await; }
                     // Téléchargements Epic repris.
                     if epic_auto(&p).await { p.library.scan().await; p.update.notify_one(); }
-                    let pending: Vec<(String, String)> = p.store.lock().unwrap().data.epic_pending.clone().into_iter().collect();
-                    for (key, folder) in pending {
-                        match p.library.find(&key) {
-                            Some(g) if !g.installed => start_epic_install(p.clone(), g, PathBuf::from(folder)),
-                            _ => { let mut s = p.store.lock().unwrap(); s.data.epic_pending.remove(&key); s.save(); }
-                        }
-                    }
+                    resume_epic_downloads(&p);
+                    // Téléchargements du téléchargeur Steam interrompus (Pulse fermé, PC éteint) : repris.
+                    let p2 = p.clone();
+                    tauri::async_runtime::spawn(async move { more::resume_saved(&p2).await; });
                     // Installations Steam en cours (ou restées bloquées) : suivies, et arrêtées proprement si Steam ne fait rien.
                     let pending: Vec<Game> = p.library.games.lock().unwrap().iter().filter(|g| g.platform == "steam" && g.installing).cloned().collect();
                     for g in pending { watch_install(p.clone(), g); }
@@ -1761,7 +1847,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_first, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
-            settings_get, settings_set, cloud_merge, open_url, log_error, demo_ready,
+            settings_get, settings_set, settings_export, settings_import, boot_ok, cloud_merge, open_url, log_error, demo_ready,
             steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .build(tauri::generate_context!())

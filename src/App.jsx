@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion';
 import { api, isDemo } from './api.js';
-import { supabase, loadProfile, pullLibrary, pushLibrary, cloudArgs, setPresence, useSteamAvatar } from './cloud.js';
+import { supabase, loadProfile, pullLibrary, pushLibrary, cloudArgs, setPresence, useSteamAvatar, pullSettings, pushSettings } from './cloud.js';
 import { accentFor } from './accent.js';
 import { simpleError } from './errors.js';
 import { Backdrop } from './ui/Backdrop.jsx';
@@ -108,6 +108,8 @@ export default function App() {
   // Bibliothèque
   useEffect(() => {
     api.getLibrary().then((r) => { setLib(r); setLoaded(true); }).catch(() => setLoaded(true));
+    // Interface affichée : la nouvelle version de Pulse a bien démarré (sinon l'ancienne revient toute seule).
+    const ok = setTimeout(() => api.bootOk && api.bootOk(), 4000);
     const offs = [
       api.onLibrary((r) => setLib((l) => ({ ...l, ...r }))),
       api.onGameState((key, st) => {
@@ -152,8 +154,30 @@ export default function App() {
         return { ...s, [key]: pr ? { ...pr, t: now, speed } : null };
       }); }),
     ];
-    return () => offs.forEach((o) => o && o());
+    return () => { clearTimeout(ok); offs.forEach((o) => o && o()); };
   }, []);
+
+  // Réglages gardés dans le compte Pulse : la version la plus récente gagne (ce PC ou le compte),
+  // puis chaque changement est envoyé (regroupé sur 2 s).
+  useEffect(() => {
+    if (!session || !api.settingsExport) return;
+    const uid = session.user.id;
+    let timer = null;
+    let alive = true;
+    (async () => {
+      try {
+        const [remote, local] = await Promise.all([pullSettings(uid), api.settingsExport()]);
+        if (!alive) return;
+        if (remote && remote.at > local.at) await api.settingsImport(remote);
+        else if (local.at > ((remote && remote.at) || 0)) await pushSettings(uid, local);
+      } catch {}
+    })();
+    const off = api.onSettingsChanged(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => api.settingsExport().then((v) => pushSettings(uid, v)).catch(() => {}), 2000);
+    });
+    return () => { alive = false; clearTimeout(timer); off && off(); };
+  }, [session && session.user.id]);
 
   // Compte
   useEffect(() => {

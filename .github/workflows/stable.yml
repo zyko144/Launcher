@@ -1,0 +1,30 @@
+name: Publier en stable
+
+# Lancé à la main (onglet Actions › « Publier en stable » › Run workflow) quand la version bêta est validée :
+# la Release « dernier » (bêta) est copiée telle quelle dans la Release « stable », que reçoivent tous les joueurs.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  stable:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copier la bêta dans stable
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          name=$(gh release view dernier --repo "$REPO" --json name -q .name)
+          mkdir out
+          gh release download dernier --repo "$REPO" --dir out
+          sha=$(echo "$name" | sed -n 's/.*(\(.*\)).*/\1/p')
+          gh release delete stable --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
+          git_sha=$(gh api "repos/$REPO/commits/$sha" -q .sha)
+          gh release create stable out/* --repo "$REPO" --target "$git_sha" --latest \
+            --title "$name" \
+            --notes "Version stable de Pulse ($sha), testée avant d'être envoyée à tous les joueurs. Windows 10/11 64 bits. « Pulse-Setup » s'installe, « Pulse-portable » se lance sans installation."
+          gh release edit stable --repo "$REPO" --draft=false

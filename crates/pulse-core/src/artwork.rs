@@ -30,6 +30,9 @@ pub struct Artwork {
     pub on_update: Mutex<Option<OnUpdate>>,
     queue: Mutex<VecDeque<Game>>,
     pending: Mutex<HashSet<String>>,
+    /// Images connues de chaque jeu, gardées en mémoire : la bibliothèque est réaffichée souvent,
+    /// sans relire le disque pour chaque jeu à chaque fois.
+    seen: Mutex<HashMap<String, ArtView>>,
     active: Mutex<usize>,
     titles: Mutex<HashMap<String, Value>>,
     rt: tokio::runtime::Handle,
@@ -41,14 +44,24 @@ impl Artwork {
     pub fn new(dir: PathBuf, url_base: String, client: reqwest::Client, sgdb_key: Arc<dyn Fn() -> String + Send + Sync>, rt: tokio::runtime::Handle, log: Arc<dyn Fn(String) + Send + Sync>) -> Arc<Self> {
         let _ = fs::create_dir_all(&dir);
         let titles = fs::read_to_string(dir.join("titles.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Arc::new(Artwork { dir, url_base, client, sgdb_key, on_update: Mutex::new(None), queue: Mutex::new(VecDeque::new()), pending: Mutex::new(HashSet::new()), active: Mutex::new(0), titles: Mutex::new(titles), rt, log, steam_path: Mutex::new(None) })
+        Arc::new(Artwork { dir, url_base, client, sgdb_key, on_update: Mutex::new(None), queue: Mutex::new(VecDeque::new()), pending: Mutex::new(HashSet::new()), seen: Mutex::new(HashMap::new()), active: Mutex::new(0), titles: Mutex::new(titles), rt, log, steam_path: Mutex::new(None) })
     }
 
     fn game_dir(&self, key: &str) -> PathBuf { self.dir.join(safe_key(key)) }
 
     pub fn busy(&self) -> bool { *self.active.lock().unwrap() > 0 || !self.queue.lock().unwrap().is_empty() }
 
+    /// Images d'un jeu changées sur le disque : relues au prochain affichage.
+    fn forget(&self, key: &str) { self.seen.lock().unwrap().remove(key); }
+
     pub fn known(&self, key: &str) -> ArtView {
+        if let Some(v) = self.seen.lock().unwrap().get(key) { return v.clone(); }
+        let v = self.read_known(key);
+        self.seen.lock().unwrap().insert(key.to_string(), v.clone());
+        v
+    }
+
+    fn read_known(&self, key: &str) -> ArtView {
         let d = self.game_dir(key);
         let mut out = ArtView::default();
         let Ok(rd) = fs::read_dir(&d) else { return out };
@@ -103,6 +116,7 @@ impl Artwork {
         if let Ok(rd) = fs::read_dir(self.game_dir(key)) {
             for e in rd.flatten() { if e.file_name().to_string_lossy().starts_with(&format!("{kind}.")) { let _ = fs::remove_file(e.path()); } }
         }
+        self.forget(key);
     }
 
     pub async fn download(&self, url: &str, key: &str, kind: &str, auth: Option<&str>) -> bool {
@@ -120,7 +134,9 @@ impl Artwork {
         self.clear_kind(key, kind);
         let file = d.join(format!("{kind}.{ext}"));
         let tmp = d.join(format!("{kind}.{ext}.tmp"));
-        fs::write(&tmp, &bytes).is_ok() && fs::rename(&tmp, &file).is_ok()
+        let ok = fs::write(&tmp, &bytes).is_ok() && fs::rename(&tmp, &file).is_ok();
+        self.forget(key);
+        ok
     }
 
     pub fn copy_local(&self, src: &Path, key: &str, kind: &str) -> bool {
@@ -128,7 +144,9 @@ impl Artwork {
         let _ = fs::create_dir_all(&d);
         let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "jpg".into());
         self.clear_kind(key, kind);
-        fs::copy(src, d.join(format!("{kind}.{ext}"))).is_ok()
+        let ok = fs::copy(src, d.join(format!("{kind}.{ext}"))).is_ok();
+        self.forget(key);
+        ok
     }
 
     /// Cache de Steam : ancien format <id>_library_600x900.jpg, nouveau <id>/<empreinte>/library_capsule.jpg.
@@ -255,6 +273,7 @@ impl Artwork {
         let d = self.game_dir(key);
         let _ = fs::create_dir_all(&d);
         let _ = fs::write(d.join("done.json"), serde_json::json!({ "at": now_ms() }).to_string());
+        self.forget(key);
     }
 
     /// Fond choisi : capture (https), image de Pulse, ou fichier du PC. None = fond par défaut.

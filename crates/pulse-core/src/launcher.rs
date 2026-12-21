@@ -103,6 +103,9 @@ pub fn stop_in(dir: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
     let d = dir.to_lowercase().replace('/', "\\");
     let d = if d.ends_with('\\') { d } else { format!("{d}\\") };
+    // Jamais un dossier trop large (racine d'un disque, « Program Files »…) : seulement le dossier d'un jeu.
+    if !safe_game_dir(&d) { return; }
+    let me = std::process::id();
     let mut pids: Vec<u32> = vec![];
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -115,7 +118,7 @@ pub fn stop_in(dir: &str) {
             if !h.is_null() {
                 let mut buf = [0u16; 1024];
                 let mut len = buf.len() as u32;
-                if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 && String::from_utf16_lossy(&buf[..len as usize]).to_lowercase().replace('/', "\\").starts_with(&d) { pids.push(pe.th32ProcessID); }
+                if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 && String::from_utf16_lossy(&buf[..len as usize]).to_lowercase().replace('/', "\\").starts_with(&d) && pe.th32ProcessID != me { pids.push(pe.th32ProcessID); }
                 CloseHandle(h);
             }
             ok = Process32NextW(snap, &mut pe) != 0;
@@ -140,6 +143,30 @@ pub fn stop_in(dir: &str) {
 }
 #[cfg(not(windows))]
 pub fn stop_in(_dir: &str) {}
+
+/// Dossier assez précis pour ne contenir qu'un jeu : au moins deux niveaux sous la racine du disque,
+/// et pas un dossier système.
+pub fn safe_game_dir(d: &str) -> bool {
+    let d = d.to_lowercase().replace('/', "\\");
+    let parts: Vec<&str> = d.trim_end_matches('\\').split('\\').filter(|x| !x.is_empty()).collect();
+    if parts.len() < 3 { return false; }
+    let sys = ["windows", "program files", "program files (x86)", "programdata", "users"];
+    !(parts.len() == 3 && sys.contains(&parts[1]) && !["common", "games"].contains(&parts[2])) && !(parts.len() >= 2 && parts[1] == "windows")
+}
+
+#[cfg(test)]
+mod safe_tests {
+    #[test]
+    fn dossiers_de_jeux_seulement() {
+        assert!(!super::safe_game_dir("C:\\"));
+        assert!(!super::safe_game_dir("C:\\Games"));
+        assert!(!super::safe_game_dir("C:\\Program Files\\Epic Games"));
+        assert!(!super::safe_game_dir("C:\\Windows\\System32"));
+        assert!(super::safe_game_dir("D:\\Pulse Games\\Rocket League"));
+        assert!(super::safe_game_dir("C:\\Program Files\\Epic Games\\rocketleague\\"));
+        assert!(super::safe_game_dir("C:\\Program Files (x86)\\Steam\\steamapps\\common\\Hades"));
+    }
+}
 
 #[cfg(windows)]
 fn exe_paths() -> Vec<String> {

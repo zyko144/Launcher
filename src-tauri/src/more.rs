@@ -319,10 +319,18 @@ pub async fn steamcmd_install(p: &Pulse, key: &str, app_id: &str, lib: &Path, fo
     if p.runner.any_running() { return Err("Ferme ton jeu en cours : Steam doit être fermé pour cette mise à jour.".into()); }
     if LOGIN.lock().await.is_some() { return Err("Connexion du téléchargeur Steam en cours.".into()); }
     let _run = RUN.lock().await;
-    let was = close_steam(p).await?;
     let dir = lib.join("steamapps").join("common").join(folder);
-    let fresh = !dir.exists();
-    std::fs::create_dir_all(&dir).map_err(err)?;
+    // Gardé sur le disque : si Pulse ou le PC s'arrête en route, le téléchargement reprend au prochain démarrage.
+    // Une installation neuve reprise reste « neuve » (son dossier existe déjà, à moitié rempli).
+    let fresh = {
+        let mut s = p.store.lock().unwrap();
+        let fresh = s.data.steam_pending.get(key).map(|j| j.fresh).unwrap_or(false) || !dir.exists();
+        s.data.steam_pending.insert(key.to_string(), pulse_core::store::SteamJob { app_id: app_id.into(), lib: lib.into(), folder: folder.into(), validate, fresh });
+        s.save();
+        fresh
+    };
+    let was = match close_steam(p).await { Ok(w) => w, Err(e) => { forget_saved(p, key); return Err(e); } };
+    if let Err(e) = std::fs::create_dir_all(&dir) { forget_saved(p, key); reopen_steam(p, was); return Err(err(e)); }
     seed_manifest(lib, &dir, app_id);
     let re = Regex::new(r"progress: ([\d.]+) \((\d+) / (\d+)\)").unwrap();
     let mut cmds = vec!["+force_install_dir".to_string(), dir.display().to_string(), "+app_update".into(), app_id.to_string()];
@@ -340,6 +348,8 @@ pub async fn steamcmd_install(p: &Pulse, key: &str, app_id: &str, lib: &Path, fo
         }
     }).await;
     *CURRENT.lock().unwrap() = None;
+    // Fini (réussi, annulé ou échoué) : plus rien à reprendre. Seul un arrêt pour laisser jouer reste noté.
+    if r.as_ref().err().map(String::as_str) != Some("interrupted") { forget_saved(p, key); }
     if success { adopt_manifest(lib, &dir, app_id, folder); }
     tidy(&dir, app_id);
     reopen_steam(p, was);
@@ -374,6 +384,31 @@ pub async fn steamcmd_install(p: &Pulse, key: &str, app_id: &str, lib: &Path, fo
             else { let _ = p.app.emit("game:progress", json!({ "key": key, "progress": { "error": "La mise à jour par le téléchargeur Steam a échoué : Steam la fera au lancement du jeu." } })); }
             Err(other.err().unwrap_or_else(|| "incomplet".into()))
         }
+    }
+}
+
+fn forget_saved(p: &Pulse, key: &str) {
+    let mut s = p.store.lock().unwrap();
+    if s.data.steam_pending.remove(key).is_some() { s.save(); }
+}
+
+/// Au démarrage de Pulse : les téléchargements du téléchargeur Steam qui n'étaient pas finis reprennent, un par un.
+/// SteamCMD reprend là où il en était (il garde les morceaux déjà téléchargés).
+pub async fn resume_saved(p: &Pulse) {
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    let jobs: Vec<(String, pulse_core::store::SteamJob)> = p.store.lock().unwrap().data.steam_pending.clone().into_iter().collect();
+    for (key, j) in jobs {
+        // Compte du téléchargeur plus connecté, jeu supprimé de la bibliothèque… : oublié.
+        let ok = owner_account(p, &j.app_id).map(|a| ready_for(p, &a)).unwrap_or(false) && j.lib.join("steamapps").exists();
+        if !ok { forget_saved(p, &key); continue; }
+        // Une partie est en cours : il reprendra à la fermeture du jeu.
+        if p.runner.any_running() {
+            PENDING.lock().unwrap().push(Job { key: key.clone(), app_id: j.app_id, lib: j.lib, folder: j.folder, validate: j.validate });
+            RESUME.store(true, std::sync::atomic::Ordering::SeqCst);
+            continue;
+        }
+        let _ = p.app.emit("game:progress", json!({ "key": key, "progress": { "done": false, "pct": 0, "bytes": 0, "total": 0, "note": "Reprise du téléchargement" } }));
+        let _ = steamcmd_install(p, &key, &j.app_id, &j.lib, &j.folder, j.validate).await;
     }
 }
 
