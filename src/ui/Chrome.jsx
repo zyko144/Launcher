@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, useMotionValue, animate } from 'framer-motion';
+import { motion, AnimatePresence, useMotionValue } from 'framer-motion';
 import { Icon } from './Icons.jsx';
 import { LogoMark } from './Logo.jsx';
 import { api } from '../api.js';
@@ -97,6 +97,7 @@ export function Rail({ page, go }) {
   const press = useRef(null); // { startY, timer, pointerId }
   const dragged = useRef(false);
   const [drag, setDrag] = useState(false);
+  const justDragged = useRef(false); // après un glissé, la pastille se pose sans repartir de l'ancien onglet
   const [over, setOver] = useState(null);
   const y = useMotionValue(0);
 
@@ -110,28 +111,29 @@ export function Rail({ page, go }) {
 
   const start = (e) => {
     if (e.button !== 0 || !navRef.current) return;
+    justDragged.current = false;
     const yy = localY(e);
     press.current = { startY: yy, pointerId: e.pointerId };
     dragged.current = false;
-    press.current.timer = setTimeout(() => begin(yy), 220);
+    press.current.timer = setTimeout(() => begin(yy), 120);
   };
   const begin = (yy) => {
     if (!press.current || drag) return;
     try { navRef.current.setPointerCapture(press.current.pointerId); } catch {}
     const n = nearest(yy);
-    y.jump(n ? n.c : yy);
-    animate(y, yy, { type: 'spring', stiffness: 600, damping: 40 });
+    const cs = centers();
+    y.jump(cs.length ? Math.min(Math.max(yy, cs[0].c), cs[cs.length - 1].c) : yy);
     dragged.current = true;
+    justDragged.current = true;
     setDrag(true); setOver(n && n.id);
   };
   const moveTo = (e) => {
     if (!press.current) return;
     const yy = localY(e);
-    if (!dragged.current) { if (Math.abs(yy - press.current.startY) > 8) { clearTimeout(press.current.timer); begin(yy); } return; }
+    if (!dragged.current) { if (Math.abs(yy - press.current.startY) > 4) { clearTimeout(press.current.timer); begin(yy); } return; }
     const cs = centers(); if (!cs.length) return;
-    const lo = cs[0].c - 10, hi = cs[cs.length - 1].c + 10;
-    // Au-delà des bords, la goutte résiste (effet élastique).
-    const clamped = yy < lo ? lo - Math.sqrt(lo - yy) * 3 : yy > hi ? hi + Math.sqrt(yy - hi) * 3 : yy;
+    // La pastille reste dans la barre : bloquée pile sur le premier et le dernier onglet.
+    const clamped = Math.min(Math.max(yy, cs[0].c), cs[cs.length - 1].c);
     y.set(clamped);
     const n = nearest(clamped); if (n && n.id !== over) setOver(n.id);
   };
@@ -141,10 +143,10 @@ export function Rail({ page, go }) {
     press.current = null;
     if (!dragged.current) return;
     const n = nearest(y.get());
-    if (n) animate(y, n.c, { type: 'spring', stiffness: 520, damping: 34 });
-    // La pastille de l'onglet se place pendant que celle qui glisse finit sa course, puis on passe de l'une à l'autre.
+    // Tout de suite : la page s'ouvre et la pastille se pose sur l'onglet, sans attendre.
+    setDrag(false); setOver(null);
     if (n && n.id !== active) go(n.id);
-    setTimeout(() => { setDrag(false); setOver(null); }, 320);
+    setTimeout(() => { justDragged.current = false; }, 60);
   };
   const cancel = () => { if (press.current) clearTimeout(press.current.timer); press.current = null; if (dragged.current) { setDrag(false); setOver(null); } };
 
@@ -153,7 +155,7 @@ export function Rail({ page, go }) {
       className={`rail-btn ${active === n.id && !drag ? 'active' : ''} ${drag && over === n.id ? 'over' : ''}`}
       onClick={(e) => { if (dragged.current) { e.preventDefault(); dragged.current = false; return; } go(n.id); }}
       aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
-      {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1 }} transition={{ type: 'spring', stiffness: 420, damping: 34, opacity: { duration: 0 } }} />}
+      {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1 }} transition={justDragged.current ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34, opacity: { duration: 0 } }} />}
       <Icon name={n.icon} />
       {!drag && <span className="tip">{n.label}</span>}
     </button>
