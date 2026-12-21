@@ -196,6 +196,23 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 
 /* Les raisons des alertes n'apparaissent qu'avec « Afficher plus de détails » */
 .secure:not(.details-open) .reasons { display: none; }
+
+/* Statistiques en barres */
+.stats { margin: 56px auto 0; max-width: 820px; display: grid; gap: 22px; }
+.stat { background: var(--tile); border-radius: 24px; padding: 26px 30px 28px; }
+.stat-head { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; margin-bottom: 18px; flex-wrap: wrap; }
+.stat-head b { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
+.stat-head .gray { font-size: 14px; }
+.bar-row { display: grid; grid-template-columns: 190px 1fr 96px; align-items: center; gap: 16px; margin-top: 12px; }
+.who { font-size: 15px; color: var(--gray); font-weight: 500; }
+.stat-head + .bar-row .who { color: var(--text); font-weight: 600; }
+.track { height: 12px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.fill { height: 100%; width: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.28); transition: width 1.4s var(--ease); }
+.fill.me { background: linear-gradient(90deg, #0071e3, #2997ff); }
+.fill.ok { background: linear-gradient(90deg, #248a3d, #30d158); }
+.val { font-size: 15px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.sources { margin: 22px auto 0; max-width: 820px; font-size: 12.5px; color: var(--gray); line-height: 1.5; }
+@media (max-width: 860px) { .bar-row { grid-template-columns: 1fr 80px; gap: 6px 12px; } .bar-row .who { grid-column: 1 / -1; } .stat { padding: 22px 20px 24px; } }
 </style>
 </head>
 <body>
@@ -240,6 +257,34 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <li class="reveal"><b>Une mise à jour rate ?</b> L'ancienne version revient toute seule.</li>
         <li class="reveal"><b>Chaque version analysée</b> publiquement, et tes clés chiffrées.</li>
       </ul>
+    </div>
+  </section>
+
+  <section class="s" id="chiffres">
+    <div class="wrap">
+      <h2 class="center reveal">En chiffres.</h2>
+      <div class="stats">
+        <div class="stat reveal">
+          <div class="stat-head"><b>Poids de l'installateur</b><span class="gray">moins, c'est mieux</span></div>
+          <div class="bar-row"><span class="who">Pulse</span><div class="track"><div class="fill me" data-w="4.4" id="bar-size"></div></div><span class="val" id="val-size">4,8 Mo</span></div>
+          <div class="bar-row"><span class="who">Appli de bureau classique</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">116 Mo</span></div>
+        </div>
+        <div class="stat reveal">
+          <div class="stat-head"><b>Boutiques dont les jeux s'installent et se mettent à jour sans leur appli</b></div>
+          <div class="bar-row"><span class="who">Pulse</span><div class="track"><div class="fill me" data-w="100"></div></div><span class="val">2</span></div>
+          <div class="bar-row"><span class="who">La plupart des launchers</span><div class="track"><div class="fill" data-w="0"></div></div><span class="val">0</span></div>
+        </div>
+        <div class="stat reveal">
+          <div class="stat-head"><b>Comptes Steam, sans te reconnecter à la main</b></div>
+          <div class="bar-row"><span class="who">Pulse</span><div class="track"><div class="fill me" data-w="100"></div></div><span class="val">Plusieurs</span></div>
+          <div class="bar-row"><span class="who">Appli d'origine</span><div class="track"><div class="fill" data-w="20"></div></div><span class="val">1 à la fois</span></div>
+        </div>
+        <div class="stat reveal">
+          <div class="stat-head"><b>Antivirus qui ne détectent rien</b><span class="gray" id="av-version">dernière version</span></div>
+          <div class="bar-row"><span class="who">Pulse</span><div class="track"><div class="fill ok" data-w="94" id="bar-av"></div></div><span class="val" id="val-av">65 sur 69</span></div>
+        </div>
+      </div>
+      <p class="sources reveal">Appli de bureau classique : application Electron mesurée sous Windows 11 (banc d'essai public, octobre 2026). « La plupart des launchers » : launchers qui réunissent plusieurs boutiques, d'après notre comparatif de décembre 2026.</p>
     </div>
   </section>
 
@@ -393,6 +438,19 @@ function render(rel) {
         ${link ? `<a class="link" href="${esc(link)}" target="_blank" rel="noopener">Voir sur VirusTotal ↗</a>` : ''}</div>
     </div>`;
   });
+  // Chiffres réels de la dernière version : poids de l'installateur et antivirus qui ne détectent rien.
+  if (setup) {
+    $('val-size').textContent = mo(setup.size);
+    const w = Math.max(2, Math.round(setup.size / 1048576 / 116 * 1000) / 10);
+    $('bar-size').dataset.w = w; if ($('bar-size').style.width) $('bar-size').style.width = w + '%';
+  }
+  const sm = (lines.find((l) => setup && l.includes(setup.name) && /détections?\s+sur/.test(l)) || '').match(/(\d+)\s+détections?\s+sur\s+(\d+)/);
+  if (sm) {
+    const okN = +sm[2] - +sm[1], pct = Math.round(okN / +sm[2] * 1000) / 10;
+    $('val-av').textContent = `${okN} sur ${sm[2]}`;
+    $('bar-av').dataset.w = pct; if ($('bar-av').style.width) $('bar-av').style.width = pct + '%';
+  }
+
   // Explication affichée seulement s'il y a des alertes.
   if (known && clean < known) document.getElementById('why').hidden = false;
   // Si Microsoft Defender fait partie des alertes, on le dit franchement au lieu d'écrire qu'il ne détecte rien.
@@ -416,6 +474,10 @@ document.getElementById('why').addEventListener('toggle', (e) => {
   document.querySelector('.secure').classList.toggle('details-open', e.target.open);
   e.target.querySelector('summary').textContent = e.target.open ? 'Masquer les détails' : 'Afficher plus de détails';
 });
+
+// Barres : elles se remplissent quand on arrive dessus.
+const bars = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.querySelectorAll('.fill').forEach((f) => { f.style.width = Math.max(+f.dataset.w, +f.dataset.w ? 2 : 0) + '%'; }); bars.unobserve(e.target); } }), { threshold: 0.3 });
+document.querySelectorAll('.stat').forEach((el) => bars.observe(el));
 
 // Capture en grand : clic pour ouvrir, clic ou Échap pour fermer.
 const lb = document.getElementById('lightbox');
