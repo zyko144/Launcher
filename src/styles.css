@@ -632,12 +632,9 @@ small.online { color: #57cbde !important; }
 .cmp-row:hover .cmp-buy { background: #fff; color: #05060a; }
 .cmp-row.best .cmp-buy { background: #fff; color: #05060a; }
 
-/* Barre de gauche : glisser en restant appuyé (goutte de verre) */
+/* Barre de gauche : glisser en restant appuyé (la pastille blanche suit le doigt) */
 .rail { touch-action: none; user-select: none; }
-.rail.dragging { transform: translateY(-50%) scale(1.04); transition: transform 0.3s var(--ease); }
-.rail.dragging .rail-btn { color: rgba(255, 255, 255, 0.55); }
-.rail-btn.over { color: #fff; }
-.rail-btn.over svg { transform: scale(1.12); transition: transform 0.25s var(--ease); }
-.rail-drop { position: absolute; left: 50%; top: 0; width: 54px; height: 54px; margin: -27px 0 0 -27px; z-index: 0; pointer-events: none; border-radius: 50%; transform-origin: center; }
-.rail-drop i { position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(120% 90% at 30% 20%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.06) 45%, rgba(255, 255, 255, 0.03) 70%); border: 1px solid rgba(255, 255, 255, 0.45); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7), inset 0 -6px 14px rgba(255, 255, 255, 0.08), 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 30px color-mix(in srgb, var(--accent) 55%, transparent); backdrop-filter: blur(6px) saturate(1.8) brightness(1.2); -webkit-backdrop-filter: blur(6px) saturate(1.8) brightness(1.2); }
+.rail.dragging .rail-btn { color: rgba(255, 255, 255, 0.55); transition: color 0.12s; }
+.rail.dragging .rail-btn.over { color: #05060a; transition: none; }
+.rail-drop { position: absolute; left: 6px; top: 0; width: 44px; height: 44px; margin-top: -22px; z-index: 0; pointer-events: none; border-radius: 50%; background: #fff; box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 70%, transparent); }
 .rail-label { position: absolute; left: calc(100% + 14px); transform: translateY(-50%); padding: 7px 12px; border-radius: 10px; background: rgba(20, 22, 30, 0.92); border: 1px solid var(--line); font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; transition: top 0.18s var(--ease); }

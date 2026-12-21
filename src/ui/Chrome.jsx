@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, useMotionValue, useVelocity, useTransform, useSpring, animate } from 'framer-motion';
+import { motion, AnimatePresence, useMotionValue, animate } from 'framer-motion';
 import { Icon } from './Icons.jsx';
 import { LogoMark } from './Logo.jsx';
 import { api } from '../api.js';
@@ -87,8 +87,8 @@ const NAV = [
   { id: 'stats', icon: 'stats', label: 'Statistiques' },
 ];
 
-// Barre de gauche. Clic simple, ou appui maintenu puis glisser : une goutte de verre suit le doigt, s'étire avec la
-// vitesse, éclaire l'onglet survolé, et on y va en relâchant.
+// Barre de gauche. Clic simple, ou appui maintenu puis glisser : la pastille blanche suit le doigt et on va sur
+// l'onglet en relâchant.
 export function Rail({ page, go }) {
   const active = page === 'game' ? 'library' : page === 'storegame' ? 'store' : page;
   const items = [...NAV, { id: 'settings', icon: 'settings', label: 'Réglages' }];
@@ -99,9 +99,6 @@ export function Rail({ page, go }) {
   const [drag, setDrag] = useState(false);
   const [over, setOver] = useState(null);
   const y = useMotionValue(0);
-  const vy = useVelocity(y);
-  const stretch = useSpring(useTransform(vy, [-1800, 0, 1800], [1.45, 1, 1.45]), { stiffness: 500, damping: 30 });
-  const squeeze = useTransform(stretch, (v) => 1 / Math.sqrt(v));
 
   const centers = () => {
     const nav = navRef.current; if (!nav) return [];
@@ -123,7 +120,7 @@ export function Rail({ page, go }) {
     try { navRef.current.setPointerCapture(press.current.pointerId); } catch {}
     const n = nearest(yy);
     y.jump(n ? n.c : yy);
-    animate(y, yy, { duration: 0.15 });
+    animate(y, yy, { type: 'spring', stiffness: 600, damping: 40 });
     dragged.current = true;
     setDrag(true); setOver(n && n.id);
   };
@@ -144,8 +141,10 @@ export function Rail({ page, go }) {
     press.current = null;
     if (!dragged.current) return;
     const n = nearest(y.get());
-    if (n) animate(y, n.c, { type: 'spring', stiffness: 520, damping: 32 });
-    setTimeout(() => { setDrag(false); setOver(null); if (n && n.id !== active) go(n.id); }, 160);
+    if (n) animate(y, n.c, { type: 'spring', stiffness: 520, damping: 34 });
+    // La pastille de l'onglet se place pendant que celle qui glisse finit sa course, puis on passe de l'une à l'autre.
+    if (n && n.id !== active) go(n.id);
+    setTimeout(() => { setDrag(false); setOver(null); }, 320);
   };
   const cancel = () => { if (press.current) clearTimeout(press.current.timer); press.current = null; if (dragged.current) { setDrag(false); setOver(null); } };
 
@@ -154,7 +153,7 @@ export function Rail({ page, go }) {
       className={`rail-btn ${active === n.id && !drag ? 'active' : ''} ${drag && over === n.id ? 'over' : ''}`}
       onClick={(e) => { if (dragged.current) { e.preventDefault(); dragged.current = false; return; } go(n.id); }}
       aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
-      {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1, scale: drag ? 0.6 : 1 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+      {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1 }} transition={{ type: 'spring', stiffness: 420, damping: 34, opacity: { duration: 0 } }} />}
       <Icon name={n.icon} />
       {!drag && <span className="tip">{n.label}</span>}
     </button>
@@ -164,11 +163,7 @@ export function Rail({ page, go }) {
       onPointerDown={start} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={end}>
       <AnimatePresence>
         {drag && (
-          <motion.span className="rail-drop" style={{ y, scaleY: stretch, scaleX: squeeze }}
-            initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.7 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 30 }}>
-            <i />
-          </motion.span>
+          <motion.span className="rail-drop" style={{ y }} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0 } }} />
         )}
       </AnimatePresence>
       {NAV.map(btn)}
