@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#000000">
 <meta property="og:title" content="Pulse — tous tes jeux PC, un seul endroit">
 <meta property="og:description" content="Steam, Epic Games, GOG, EA, Ubisoft, Rockstar, Battle.net et Riot réunis. Léger, rapide, vérifié par plus de 60 antivirus.">
-<meta property="og:image" content="apercu-accueil.jpg">
+<meta property="og:image" content="pulse-accueil.jpg">
 <link rel="icon" href="pulse-p.png">
 <style>
 /* Polices hébergées avec le site (rien n'est envoyé à Google). */
@@ -153,6 +153,15 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   .facts div:last-child { padding-bottom: 28px; }
   .cta { gap: 22px; }
 }
+
+/* Fonctions : une ligne chacune */
+.feats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 44px 24px; }
+.feats li { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+.feats svg { width: 34px; height: 34px; fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.hero .stores { margin-top: 64px; font-size: 17px; font-weight: 500; gap: 8px 28px; }
+.hero .stores span { color: var(--gray) !important; }
+.final { padding: 160px 0 140px; }
+@media (max-width: 860px) { .feats { grid-template-columns: repeat(2, 1fr); gap: 36px 16px; } }
 </style>
 </head>
 <body>
@@ -173,53 +182,52 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 <main>
   <section class="hero">
     <div class="wrap">
-      <div class="product reveal">Pulse</div>
-      <h1 class="reveal">Tous tes jeux.<br>Un seul endroit.</h1>
-      <p class="tagline reveal">Un launcher pour Windows qui réunit toutes tes boutiques. Léger, rapide, et beau.</p>
+      <h1 class="reveal">Tous tes jeux PC.<br>Une seule appli.</h1>
       <div class="cta reveal">
         <a class="btn" href="#" data-dl>Télécharger pour Windows</a>
-        <a class="more" href="#securite">Vérifié par plus de 60 antivirus</a>
       </div>
       <div class="meta reveal" id="meta">Windows 10 et 11 · 64 bits</div>
     </div>
     <div class="wide">
-      <div class="frame zoom"><img src="apercu-accueil.jpg" alt="L'accueil de Pulse : le jeu le plus joué en grand, et les jeux récents en bas" width="2400" height="1500" fetchpriority="high"></div>
+      <div class="frame zoom"><img src="pulse-accueil.jpg" alt="L'accueil de Pulse" width="1437" height="858" fetchpriority="high"></div>
+    </div>
+    <div class="wrap">
+      <div class="stores reveal"><span>Steam</span><span>Epic Games</span><span>GOG</span><span>EA</span><span>Ubisoft</span><span>Rockstar</span><span>Battle.net</span><span>Riot</span></div>
     </div>
   </section>
 
   <section class="s center" id="bibliotheque">
-    <div class="wrap">
-      <h2 class="reveal">Huit boutiques.<br><span class="gray">Une bibliothèque.</span></h2>
-      <p class="intro reveal">Pulse trouve tes jeux tout seul, sur tous tes disques. Un jeu présent sur deux boutiques n'apparaît <b>qu'une seule fois</b>, et tu choisis par où il se lance.</p>
-      <div class="stores reveal"><span>Steam</span><span>Epic Games</span><span>GOG</span><span>EA</span><span>Ubisoft</span><span>Rockstar</span><span>Battle.net</span><span>Riot</span></div>
-    </div>
+    <div class="wrap"><h2 class="reveal">Une seule bibliothèque.</h2></div>
     <div class="wide">
-      <div class="frame zoom"><img src="apercu-bibliotheque.jpg" alt="La bibliothèque de Pulse : tous les jeux de toutes les boutiques, avec des filtres par boutique" width="2400" height="1500" loading="lazy"></div>
+      <div class="frame zoom"><img src="pulse-bibliotheque.jpg" alt="La bibliothèque de Pulse avec les jeux de toutes les boutiques" width="1437" height="858" loading="lazy"></div>
+    </div>
+  </section>
+
+  <section class="s center" id="jeux">
+    <div class="wrap"><h2 class="reveal">Sans ouvrir Steam ni Epic.</h2><p class="intro reveal">Installe, mets à jour et lance tes jeux directement dans Pulse.</p></div>
+    <div class="wide">
+      <div class="frame zoom"><img src="pulse-jeu.jpg" alt="La page d'un jeu dans Pulse" width="1437" height="858" loading="lazy"></div>
     </div>
   </section>
 
   <section class="s" id="fonctions">
-    <div class="wrap center">
-      <h2 class="reveal">Tout ce qu'il faut.<br><span class="gray">Rien de trop.</span></h2>
-    </div>
-    <div class="wide">
-      <div class="bento">
-        <div class="tile w3 reveal"><span class="label">Installations</span><div class="big"><span class="num">0</span>launcher à ouvrir.</div><p>Tes jeux Steam et Epic s'installent et se mettent à jour directement dans Pulse.</p></div>
-        <div class="tile w3 reveal"><span class="label">Performances</span><div class="big"><span class="num">Rust</span>Ouvert en un instant.</div><p>Pulse est écrit en Rust : il démarre vite et se fait oublier pendant que tu joues.</p></div>
-        <div class="tile reveal"><span class="label">Amis</span><div class="big">Tes amis, au même endroit.</div><p>Steam et Pulse réunis, avec leurs parties en cours et les messages.</p></div>
-        <div class="tile reveal"><span class="label">Sauvegardes</span><div class="big">Tes parties, en ligne.</div><p>Envoyées quand tu quittes un jeu, retrouvées sur ton prochain PC.</p></div>
-        <div class="tile reveal"><span class="label">Comptes Steam</span><div class="big">Plusieurs comptes. Zéro effort.</div><p>Pulse change de compte tout seul au lancement du jeu.</p></div>
-        <div class="tile reveal"><span class="label">Mode jeu</span><div class="big">Toute la puissance, pour ton jeu.</div><p>Ton PC passe en performances maximales, puis revient à la normale.</p></div>
-        <div class="tile reveal"><span class="label">Succès et souhaits</span><div class="big">Rien ne t'échappe.</div><p>Tes succès avec leurs vraies icônes, et une alerte quand un jeu souhaité sort.</p></div>
-        <div class="tile reveal"><span class="label">Mises à jour</span><div class="big">Toujours à jour. Sans risque.</div><p>Si une nouvelle version ne démarre pas, l'ancienne revient toute seule.</p></div>
-      </div>
+    <div class="wrap">
+      <ul class="feats">
+        <li class="reveal"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5.5 6.5-5.5s5.7 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/></svg>Amis et messages</li>
+        <li class="reveal"><svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6A3.8 3.8 0 0 1 17.5 18H7z"/><path d="M12 11v6m0-6-2.2 2.2M12 11l2.2 2.2"/></svg>Sauvegardes en ligne</li>
+        <li class="reveal"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Plusieurs comptes Steam</li>
+        <li class="reveal"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>Mode jeu</li>
+        <li class="reveal"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>Succès</li>
+        <li class="reveal"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.2-9.4C1.6 8 3.9 4.5 7.4 4.5c2 0 3.5 1.1 4.6 2.7 1.1-1.6 2.6-2.7 4.6-2.7 3.5 0 5.8 3.5 4.6 7.1C19.5 16.4 12 21 12 21z"/></svg>Liste de souhaits</li>
+        <li class="reveal"><svg viewBox="0 0 24 24"><path d="M4 6h16v10H8l-4 4V6z"/></svg>Statut Discord</li>
+        <li class="reveal"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>Mises à jour automatiques</li>
+      </ul>
     </div>
   </section>
 
   <section class="s" id="securite">
     <div class="wrap center">
-      <h2 class="reveal">Vérifié.<br><span class="gray">À chaque version.</span></h2>
-      <p class="intro reveal">Chaque version est construite par GitHub à partir du code, puis analysée par <b>plus de 60 antivirus</b> sur VirusTotal. Le résultat est public.</p>
+      <h2 class="reveal">Vérifié par plus de 60 antivirus.</h2>
     </div>
     <div class="wrap">
       <div class="secure reveal" aria-live="polite">
@@ -229,24 +237,16 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
           <a class="more" id="vt-release" href="https://github.com/zyko144/launcher/releases" target="_blank" rel="noopener">Page de la version</a>
         </div>
         <div class="files" id="files"><div class="file"><div class="skeleton"></div></div></div>
-        <div class="facts">
-          <div><b>Construit par GitHub.</b><p>Les fichiers sont fabriqués automatiquement depuis le code public, jamais sur un PC.</p></div>
-          <div><b>Empreinte SHA-256.</b><p>Compare-la avec ton fichier : identiques, il n'a pas été modifié.</p></div>
-          <div><b>Tes mots de passe.</b><p>Steam et Epic se connectent sur leurs pages officielles. Tes clés restent chiffrées sur ton PC.</p></div>
-        </div>
       </div>
     </div>
   </section>
 
   <section class="s" id="questions">
     <div class="wrap">
-      <h2 class="center reveal">Questions.</h2>
       <div class="faq">
-        <details class="reveal"><summary>Pourquoi Windows affiche « Windows a protégé votre ordinateur » ?</summary><p>Pulse n'a pas encore de signature payante, alors Windows ne le connaît pas encore. Clique sur « Informations complémentaires », puis sur « Exécuter quand même ». L'analyse antivirus et l'empreinte au-dessus te permettent de vérifier le fichier avant.</p></details>
-        <details class="reveal"><summary>Est-ce que je dois garder Steam et Epic installés ?</summary><p>Pour les jeux Epic, non : Pulse les installe, les met à jour et les lance lui-même. Pour les jeux Steam, garde Steam installé : Pulse l'ouvre discrètement en arrière-plan quand un jeu en a besoin.</p></details>
-        <details class="reveal"><summary>Pulse voit-il mes mots de passe ?</summary><p>Non. Les connexions Steam et Epic se font sur leurs pages officielles. Pour le téléchargeur Steam, ce que tu tapes est transmis directement à Steam et n'est jamais enregistré.</p></details>
-        <details class="reveal"><summary>Quelles versions de Windows sont compatibles ?</summary><p>Windows 10 et Windows 11, en 64 bits. « Pulse-Setup » s'installe en quelques secondes, « Pulse-portable » se lance sans installation.</p></details>
-        <details class="reveal"><summary>Comment se font les mises à jour ?</summary><p>Pulse vérifie tout seul les nouvelles versions et s'installe en un clic. Chaque fichier est vérifié avant d'être lancé, et si une nouvelle version ne démarre pas, l'ancienne revient automatiquement.</p></details>
+        <details class="reveal"><summary>Windows affiche « Windows a protégé votre ordinateur »</summary><p>Clique sur « Informations complémentaires », puis « Exécuter quand même ». Pulse n'a pas encore de signature payante, l'analyse antivirus au-dessus permet de vérifier le fichier.</p></details>
+        <details class="reveal"><summary>Faut-il garder Steam et Epic ?</summary><p>Epic, non. Steam, oui : Pulse l'ouvre en arrière-plan quand un jeu en a besoin.</p></details>
+        <details class="reveal"><summary>Pulse voit-il mes mots de passe ?</summary><p>Non. Steam et Epic se connectent sur leurs pages officielles.</p></details>
       </div>
     </div>
   </section>
@@ -254,8 +254,6 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   <section class="final">
     <div class="wrap">
       <img class="reveal" src="pulse-p.png" alt="">
-      <h2 class="reveal">Prêt à jouer ?</h2>
-      <p class="intro reveal">Tous tes jeux t'attendent au même endroit.</p>
       <div class="cta reveal"><a class="btn" href="#" data-dl>Télécharger pour Windows</a></div>
     </div>
   </section>
