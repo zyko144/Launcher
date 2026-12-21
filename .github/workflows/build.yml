@@ -195,7 +195,9 @@ jobs:
           $notes += ""
           $notes += "Pulse n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires » puis « Exécuter quand même »."
           $notes | Set-Content notes.md -Encoding utf8
-          $files = Get-ChildItem out-exe | ForEach-Object { $_.FullName }
+          # Toujours une liste, même avec un seul fichier (sinon PowerShell découpe le chemin lettre par lettre).
+          $files = @(Get-ChildItem out-exe -Filter *.exe | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) { throw "Aucun fichier à publier" }
           gh release delete dernier --yes --cleanup-tag 2>$null
           gh release create dernier @files --prerelease `
             --title "Pulse $v ($sha)" `
