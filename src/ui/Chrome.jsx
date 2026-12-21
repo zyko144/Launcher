@@ -1,3 +1,4 @@
+import robloxLogo from '../assets/roblox.png';
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useMotionValue } from 'framer-motion';
 import { Icon } from './Icons.jsx';
@@ -82,8 +83,8 @@ export function TopBar({ profile, email, onSearch, onLogout, onLogin, onSettings
 const NAV = [
   { id: 'home', icon: 'home', label: 'Accueil' },
   { id: 'library', icon: 'grid', label: 'Bibliothèque' },
+  { id: 'roblox', img: robloxLogo, label: 'Roblox' },
   { id: 'store', icon: 'store', label: 'Magasin' },
-  { id: 'roblox', icon: 'roblox', label: 'Roblox' },
   { id: 'friends', icon: 'users', label: 'Amis' },
   { id: 'stats', icon: 'stats', label: 'Statistiques' },
 ];
@@ -157,7 +158,7 @@ export function Rail({ page, go }) {
       onClick={(e) => { if (dragged.current) { e.preventDefault(); dragged.current = false; return; } go(n.id); }}
       aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
       {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1 }} transition={justDragged.current ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34, opacity: { duration: 0 } }} />}
-      <Icon name={n.icon} />
+      {n.img ? <img className="rail-img" src={n.img} alt="" /> : <Icon name={n.icon} />}
       {!drag && <span className="tip">{n.label}</span>}
     </button>
   );

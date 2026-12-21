@@ -658,3 +658,10 @@ small.online { color: #57cbde !important; }
 .rbx-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #3ecf8e; margin-right: 6px; vertical-align: 1px; box-shadow: 0 0 6px #3ecf8e; }
 .rbx-card .s-img { aspect-ratio: 16 / 9; }
 .rbx-recent { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(230px, calc((100% - 64px) / 5)); overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.rbx-title { display: flex; align-items: center; gap: 14px; }
+.rbx-title img { width: 40px; height: 40px; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.5)); }
+.rbx-mark img { width: 26px; height: 26px; }
+/* Logo Roblox dans la barre : gris comme les autres icônes, noir quand l'onglet est actif. */
+.rail-img { position: relative; z-index: 1; width: 21px; height: 21px; filter: grayscale(1) brightness(1.05); opacity: 0.78; transition: filter 0.2s, opacity 0.2s; }
+.rail-btn:hover .rail-img { opacity: 1; }
+.rail-btn.active .rail-img { filter: brightness(0); opacity: 1; }

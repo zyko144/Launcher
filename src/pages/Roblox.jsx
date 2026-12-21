@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Icon } from '../ui/Icons.jsx';
 import { api } from '../api.js';
 import { simpleError } from '../errors.js';
+import robloxLogo from '../assets/roblox.png';
 
 const ease = [0.22, 1, 0.36, 1];
 const ago = (iso) => {
@@ -82,14 +83,14 @@ export function Roblox({ flash }) {
   return (
     <div className="page-scroll">
       <div className="lib-head">
-        <h1>Roblox</h1>
+        <h1 className="rbx-title"><img src={robloxLogo} alt="" />Roblox</h1>
         <div className="lib-tools">
           <label className="field big"><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher un jeu Roblox…" aria-label="Chercher un jeu Roblox" /></label>
         </div>
       </div>
 
       <div className="rbx-bar glass">
-        <span className="rbx-mark"><Icon name="roblox" size={20} /></span>
+        <span className="rbx-mark"><img src={robloxLogo} alt="" /></span>
         <div className="rbx-state">
           {prog ? <>
             <b>{prog.label}</b>

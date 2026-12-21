@@ -36,7 +36,7 @@ const P = {
   external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>,
   image: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-9 9" /></>,
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
-  roblox: <><path d="M6.2 3.2l14.6 3.9-3.9 14.6L2.3 17.8z" /><path d="M10.6 9.4l3.9 1-1 3.9-3.9-1z" fill="currentColor" /></>,
+  roblox: <><path d="M12 2.8l8.2 4.6v9.2L12 21.2l-8.2-4.6V7.4z" /><path d="M3.8 7.4L12 12l8.2-4.6M12 12v9.2" /></>,
   steam: <><circle cx="12" cy="12" r="9" /><circle cx="15" cy="9.5" r="2.5" /><circle cx="9" cy="15.5" r="1.8" /><path d="M3.6 13.6l4 1.7M10.6 14.6l3-3" /></>,
 };
 
