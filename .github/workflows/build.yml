@@ -2,6 +2,9 @@ name: Build
 
 on:
   push:
+    # Le site web ne reconstruit pas l'appli.
+    paths-ignore:
+      - 'site/**'
   workflow_dispatch:
 
 permissions:
