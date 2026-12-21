@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useMotionValue, useVelocity, useTransform, useSpring, animate } from 'framer-motion';
 import { Icon } from './Icons.jsx';
 import { LogoMark } from './Logo.jsx';
 import { api } from '../api.js';
@@ -87,20 +87,94 @@ const NAV = [
   { id: 'stats', icon: 'stats', label: 'Statistiques' },
 ];
 
+// Barre de gauche. Clic simple, ou appui maintenu puis glisser : une goutte de verre suit le doigt, s'étire avec la
+// vitesse, éclaire l'onglet survolé, et on y va en relâchant.
 export function Rail({ page, go }) {
   const active = page === 'game' ? 'library' : page === 'storegame' ? 'store' : page;
+  const items = [...NAV, { id: 'settings', icon: 'settings', label: 'Réglages' }];
+  const navRef = useRef(null);
+  const btnRefs = useRef({});
+  const press = useRef(null); // { startY, timer, pointerId }
+  const dragged = useRef(false);
+  const [drag, setDrag] = useState(false);
+  const [over, setOver] = useState(null);
+  const y = useMotionValue(0);
+  const vy = useVelocity(y);
+  const stretch = useSpring(useTransform(vy, [-1800, 0, 1800], [1.45, 1, 1.45]), { stiffness: 500, damping: 30 });
+  const squeeze = useTransform(stretch, (v) => 1 / Math.sqrt(v));
+
+  const centers = () => {
+    const nav = navRef.current; if (!nav) return [];
+    const top = nav.getBoundingClientRect().top;
+    return items.map((n) => { const el = btnRefs.current[n.id]; if (!el) return null; const r = el.getBoundingClientRect(); return { id: n.id, c: r.top - top + r.height / 2 }; }).filter(Boolean);
+  };
+  const nearest = (yy) => centers().reduce((best, it) => (!best || Math.abs(it.c - yy) < Math.abs(best.c - yy) ? it : best), null);
+  const localY = (e) => e.clientY - navRef.current.getBoundingClientRect().top;
+
+  const start = (e) => {
+    if (e.button !== 0 || !navRef.current) return;
+    const yy = localY(e);
+    press.current = { startY: yy, pointerId: e.pointerId };
+    dragged.current = false;
+    press.current.timer = setTimeout(() => begin(yy), 220);
+  };
+  const begin = (yy) => {
+    if (!press.current || drag) return;
+    try { navRef.current.setPointerCapture(press.current.pointerId); } catch {}
+    const n = nearest(yy);
+    y.jump(n ? n.c : yy);
+    animate(y, yy, { duration: 0.15 });
+    dragged.current = true;
+    setDrag(true); setOver(n && n.id);
+  };
+  const moveTo = (e) => {
+    if (!press.current) return;
+    const yy = localY(e);
+    if (!dragged.current) { if (Math.abs(yy - press.current.startY) > 8) { clearTimeout(press.current.timer); begin(yy); } return; }
+    const cs = centers(); if (!cs.length) return;
+    const lo = cs[0].c - 10, hi = cs[cs.length - 1].c + 10;
+    // Au-delà des bords, la goutte résiste (effet élastique).
+    const clamped = yy < lo ? lo - Math.sqrt(lo - yy) * 3 : yy > hi ? hi + Math.sqrt(yy - hi) * 3 : yy;
+    y.set(clamped);
+    const n = nearest(clamped); if (n && n.id !== over) setOver(n.id);
+  };
+  const end = () => {
+    if (!press.current) return;
+    clearTimeout(press.current.timer);
+    press.current = null;
+    if (!dragged.current) return;
+    const n = nearest(y.get());
+    if (n) animate(y, n.c, { type: 'spring', stiffness: 520, damping: 32 });
+    setTimeout(() => { setDrag(false); setOver(null); if (n && n.id !== active) go(n.id); }, 160);
+  };
+  const cancel = () => { if (press.current) clearTimeout(press.current.timer); press.current = null; if (dragged.current) { setDrag(false); setOver(null); } };
+
   const btn = (n) => (
-    <button key={n.id} className={`rail-btn ${active === n.id ? 'active' : ''}`} onClick={() => go(n.id)} aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
-      {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+    <button key={n.id} ref={(el) => { btnRefs.current[n.id] = el; }}
+      className={`rail-btn ${active === n.id && !drag ? 'active' : ''} ${drag && over === n.id ? 'over' : ''}`}
+      onClick={(e) => { if (dragged.current) { e.preventDefault(); dragged.current = false; return; } go(n.id); }}
+      aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
+      {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1, scale: drag ? 0.6 : 1 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
       <Icon name={n.icon} />
-      <span className="tip">{n.label}</span>
+      {!drag && <span className="tip">{n.label}</span>}
     </button>
   );
   return (
-    <nav className="rail glass" aria-label="Navigation">
+    <nav ref={navRef} className={`rail glass ${drag ? 'dragging' : ''}`} aria-label="Navigation"
+      onPointerDown={start} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={end}>
+      <AnimatePresence>
+        {drag && (
+          <motion.span className="rail-drop" style={{ y, scaleY: stretch, scaleX: squeeze }}
+            initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.7 }}
+            transition={{ type: 'spring', stiffness: 500, damping: 30 }}>
+            <i />
+          </motion.span>
+        )}
+      </AnimatePresence>
       {NAV.map(btn)}
       <span className="rail-sep" />
-      {btn({ id: 'settings', icon: 'settings', label: 'Réglages' })}
+      {btn(items[items.length - 1])}
+      {drag && over && <span className="rail-label" style={{ top: (centers().find((c) => c.id === over) || {}).c }}>{items.find((i) => i.id === over).label}</span>}
     </nav>
   );
 }
