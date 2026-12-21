@@ -63,13 +63,12 @@ async function igPrice(url) {
   if (!r.ok) return null;
   const html = await r.text();
   let price = null, regular = null, cut = null, currency = 'EUR', inStock = !/(rupture de stock|out of stock)/i.test(html);
-  // 1) Données structurées si présentes.
-  const ld = html.match(/"price"\s*:\s*"?([\d.,]+)"?/);
-  const cur = html.match(/"priceCurrency"\s*:\s*"([A-Z]{3})"/);
-  if (ld) price = euro(ld[1]);
-  if (cur) currency = cur[1];
-  // 2) Sinon, les blocs de prix de la page.
-  if (price == null) { const m = html.match(/class="[^"]*\btotal\b[^"]*"[^>]*>\s*([\d.,]+)\s*€/); if (m) price = euro(m[1]); }
+  // Le prix du produit affiché, dans les données de suivi de la page ("detail":{"products":[{... "id":<n>,"price":"14.49"}]}).
+  const pid = (url.match(/\/fr\/(\d+)-/) || [])[1];
+  const u = html.replace(/\\"/g, '"');
+  const own = pid && (u.match(new RegExp(`"detail":\\{"products":\\[\\{[^}]*?"id":${pid},"price":"([\\d.]+)"`)) || u.match(new RegExp(`"item_id":${pid},"price":"([\\d.]+)"`)));
+  if (own) price = euro(own[1]);
+  if (/"currencyCode":"([A-Z]{3})"/.test(u)) currency = u.match(/"currencyCode":"([A-Z]{3})"/)[1];
   const ret = html.match(/class="[^"]*\bretail\b[^"]*"[^>]*>[\s\S]{0,120}?([\d.,]+)\s*€/);
   if (ret) regular = euro(ret[1]);
   const disc = html.match(/class="[^"]*\bdiscount(?:ed)?\b[^"]*"[^>]*>\s*-?\s*(\d{1,2})\s*%/);
@@ -108,7 +107,8 @@ function pick(list, q, titleOf) {
   for (const it of list) {
     const t = words(titleOf(it));
     if (!want.every((w) => t.includes(w))) continue;
-    const score = (t.join(' ') === want.join(' ') ? 0 : 5) + (t.length - want.length) + (/(dlc|pack|soundtrack|season pass|bundle|upgrade|ost)/i.test(titleOf(it)) ? 50 : 0);
+    const starts = want.every((w, i) => t[i] === w);
+    const score = (t.join(' ') === want.join(' ') ? 0 : 5) + (starts ? 0 : 3) + (t.length - want.length) + (/(dlc|pack|soundtrack|season pass|bundle|upgrade|ost)/i.test(titleOf(it)) ? 50 : 0);
     if (!best || score < best.score) best = { it, score };
   }
   return best ? best.it : null;
@@ -159,15 +159,6 @@ export default async function handler(req, res) {
   const q = String((req.query && req.query.q) || '').trim().slice(0, 80);
   if (q.length < 2) { res.setHeader('Cache-Control', 'no-store'); return res.status(400).json({ error: 'Tape au moins 2 lettres.' }); }
 
-  if (req.query.debug === '1') {
-    const out = {};
-    try { const idx = await loadIgIndex(); const m = bestIg(idx, q); out.ig = m && m.url;
-      if (m) { const h = await (await fetch(m.url, { headers: { 'User-Agent': UA, 'Accept-Language': 'fr-FR' } })).text();
-        out.igSnips = [...h.matchAll(/.{0,160}(?:€|price|retail|discount).{0,160}/g)].slice(0, 40).map((x) => x[0]); } } catch (e) { out.igErr = String(e); }
-    try { const r = await fetch(`https://catalog.gog.com/v1/catalog?limit=10&query=like:${encodeURIComponent(q)}&order=desc:score&productType=in:game,pack&countryCode=FR&locale=fr-FR&currencyCode=EUR`);
-      out.gogStatus = r.status; const j = await r.json(); out.gog = (j.products || []).map((x) => [x.title, x.price && x.price.finalMoney]); } catch (e) { out.gogErr = String(e); }
-    res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(out);
-  }
   const key = process.env.ITAD_API_KEY;
   const timed = (pr) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('délai')), 12000))]);
   const igJob = (async () => { const idx = await loadIgIndex(); const m = bestIg(idx, q); return m ? igPrice(m.url) : null; })();
@@ -186,7 +177,7 @@ export default async function handler(req, res) {
     const rows = n === 'autres' ? v.deals : [v];
     if (n === 'autres' && v.game) title = v.game.title;
     for (const row of rows) {
-      if (row.currency !== 'EUR' || row.inStock === false || row.price == null) continue;
+      if (row.currency !== 'EUR' || row.inStock === false || row.price == null || row.price <= 0) continue;
       const k = norm(row.shop).replace(/ store$/, '').replace(/ game$/, ' games');
       if (!byShop.has(k) || n !== 'autres') byShop.set(k, row); // la boutique elle-même prime
     }
