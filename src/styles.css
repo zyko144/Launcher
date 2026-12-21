@@ -586,3 +586,42 @@ small.online { color: #57cbde !important; }
 .cmp-price b { font-size: 16px; }
 .cmp-price s { color: var(--muted); font-size: 12px; }
 .cmp-price em { font-style: normal; font-weight: 700; font-size: 12px; padding: 2px 7px; border-radius: 6px; background: #4c6b22; color: #beee11; }
+/* Statistiques (bento) — noir, blanc, gris, touches de bleu */
+.st-bento { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: 150px 150px auto; gap: 16px; max-width: 1300px; }
+.st-card { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.st-card .lb, .st-recent .lb, .st-cal + .lb { margin: 0 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: rgba(245,247,250,.5); }
+.st-big { font-family: var(--display); font-size: 30px; font-weight: 700; line-height: 1.1; fill: #f5f7fa; }
+.st-card .small, .st-col .small { font-size: 12px; }
+.st-hero { grid-column: span 2; grid-row: span 2; flex-direction: row; gap: 22px; padding: 22px; }
+.st-cover { width: 190px; flex-shrink: 0; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); padding: 0; background: #1b1e23; cursor: pointer; position: relative; }
+.st-cover .art, .st-jk .art { width: 100%; height: 100%; object-fit: cover; display: block; }
+.st-hero-txt { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.st-hero-txt h2 { margin: 0; font-family: var(--display); font-size: 30px; line-height: 1.05; }
+.st-mini { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: auto; }
+.st-mini > div { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.05); display: flex; flex-direction: column; }
+.st-mini small { font-size: 11px; color: rgba(245,247,250,.55); }
+.st-mini b { font-size: 16px; }
+.st-donut { grid-row: span 2; }
+.st-center { flex: 1; display: grid; place-items: center; }
+.st-wide { grid-column: span 2; }
+.st-bars { display: flex; gap: 10px; padding: 0 20px; }
+.st-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; border: 0; background: none; padding: 0; cursor: pointer; color: rgba(245,247,250,.72); }
+.st-track { height: 100px; width: 26px; display: flex; align-items: flex-end; }
+.st-track i { width: 100%; border-radius: 13px 13px 5px 5px; transition: filter .2s; }
+.st-col:hover .st-track i { filter: brightness(1.15); }
+.st-jk { width: 58px; aspect-ratio: 3 / 4; border-radius: 9px; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); background: #1b1e23; position: relative; flex-shrink: 0; }
+.st-jk.sm { width: 34px; border-radius: 6px; }
+.st-split { flex-direction: row; gap: 22px; }
+.st-cal { display: grid; grid-template-columns: repeat(7, 30px); grid-auto-rows: 30px; gap: 5px; }
+.st-dow { font-size: 11px; color: rgba(245,247,250,.45); text-align: center; line-height: 30px; }
+.st-day { border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: rgba(255,255,255,0.05); color: #fff; }
+.st-day.dark { color: #0a0b0e; }
+.st-day.today { outline: 2px solid #4da3ff; outline-offset: 2px; }
+.st-recent { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.st-row { display: flex; align-items: center; gap: 12px; border: 0; background: none; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+.st-row-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.st-row-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.st-row-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.st-line { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.07); display: block; }
+.st-line i { display: block; height: 6px; border-radius: 3px; }
+@media (max-width: 1100px) { .st-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; } .st-donut { grid-row: auto; } }

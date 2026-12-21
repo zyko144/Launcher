@@ -61,6 +61,13 @@ pub struct StoreData {
     pub playtime: BTreeMap<String, u64>,
     /// Minutes de jeu comptées par Pulse lui-même (jeux sans heures officielles).
     pub pulse_minutes: BTreeMap<String, u64>,
+    /// Statistiques : minutes jouées par jour (AAAA-MM-JJ), nombre de sessions et plus longue session par jeu.
+    #[serde(default)]
+    pub play_days: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub sessions: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub longest: BTreeMap<String, u64>,
     pub last_played: BTreeMap<String, String>,
     /// Compte Steam principal : ses heures sont celles affichées.
     pub steam_primary: Option<String>,
@@ -171,6 +178,9 @@ impl LocalStore {
     pub fn add_session(&mut self, key: &str, minutes: u64) {
         *self.data.pulse_minutes.entry(key.into()).or_insert(0) += minutes;
         self.data.last_played.insert(key.into(), crate::model::now_iso());
+        *self.data.play_days.entry(chrono::Local::now().format("%Y-%m-%d").to_string()).or_insert(0) += minutes;
+        *self.data.sessions.entry(key.into()).or_insert(0) += 1;
+        let l = self.data.longest.entry(key.into()).or_insert(0); *l = (*l).max(minutes);
         self.save();
     }
     /// Un réglage a changé sur ce PC (pour la synchronisation avec le compte Pulse).

@@ -84,6 +84,7 @@ const NAV = [
   { id: 'library', icon: 'grid', label: 'Bibliothèque' },
   { id: 'store', icon: 'store', label: 'Magasin' },
   { id: 'friends', icon: 'users', label: 'Amis' },
+  { id: 'stats', icon: 'stats', label: 'Statistiques' },
 ];
 
 export function Rail({ page, go }) {

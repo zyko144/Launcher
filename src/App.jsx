@@ -15,10 +15,11 @@ import { Guide } from './ui/Guide.jsx';
 import { Feed } from './pages/Feed.jsx';
 import { Game } from './pages/Game.jsx';
 // Pages chargées après le premier affichage (démarrage plus rapide), puis préchargées.
-setTimeout(() => { import('./pages/Settings.jsx'); import('./pages/Store.jsx'); import('./pages/StoreGame.jsx'); import('./pages/Friends.jsx'); }, 2500);
+setTimeout(() => { import('./pages/Settings.jsx'); import('./pages/Store.jsx'); import('./pages/StoreGame.jsx'); import('./pages/Friends.jsx'); import('./pages/Stats.jsx'); }, 2500);
 const Settings = lazy(() => import('./pages/Settings.jsx').then((m) => ({ default: m.Settings })));
 const Store = lazy(() => import('./pages/Store.jsx').then((m) => ({ default: m.Store })));
 const StoreGame = lazy(() => import('./pages/StoreGame.jsx').then((m) => ({ default: m.StoreGame })));
+const Stats = lazy(() => import('./pages/Stats.jsx').then((m) => ({ default: m.Stats })));
 const Friends = lazy(() => import('./pages/Friends.jsx').then((m) => ({ default: m.Friends })));
 import { Login } from './pages/Login.jsx';
 
@@ -235,7 +236,7 @@ export default function App() {
 
   // Flou du fond : suit le défilement dans l'accueil, plein dans les réglages, net sur la fiche d'un jeu.
   useEffect(() => {
-    if (page === 'settings' || page === 'store' || page === 'friends') animate(dim, 1, { duration: 0.5 });
+    if (page === 'settings' || page === 'store' || page === 'friends' || page === 'stats') animate(dim, 1, { duration: 0.5 });
   }, [page]);
   useEffect(() => {
     let alive = true;
@@ -381,9 +382,9 @@ export default function App() {
   return (
     <div className="app">
       <GameMenu byKey={byKey} onPlay={play} onInstall={install} onFavorite={favorite} onOpen={openGame} onPrefer={prefer} onFolder={(g) => api.openFolder(g.key)} onCancel={cancelDl} onVerify={verifyGame} onUninstall={uninstallGame} progress={progress} />
-      <Backdrop game={page === 'store' || page === 'friends' ? null : page === 'storegame' ? (storeItem ? { key: `store:${storeItem.appId}`, title: storeItem.name, art: { hero: storeItem.image } } : null) : shown} dim={dim} />
+      <Backdrop game={page === 'store' || page === 'friends' || page === 'stats' ? null : page === 'storegame' ? (storeItem ? { key: `store:${storeItem.appId}`, title: storeItem.name, art: { hero: storeItem.image } } : null) : shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'friends' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} updates={games.filter((g) => g.update && g.installed && !(progress[g.key] && !progress[g.key].done))} onUpdate={updateGame} onFirst={(g) => api.downloadFirst(g.key).then(() => flash(`${g.title} passe en premier.`)).catch((e) => flash(simpleError(e)))} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'friends' || page === 'stats' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} updates={games.filter((g) => g.update && g.installed && !(progress[g.key] && !progress[g.key].done))} onUpdate={updateGame} onFirst={(g) => api.downloadFirst(g.key).then(() => flash(`${g.title} passe en premier.`)).catch((e) => flash(simpleError(e)))} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
       <Rail page={inFeed ? section : page} go={go} />
 
       <AnimatePresence initial={false}>
@@ -398,6 +399,7 @@ export default function App() {
           <Suspense fallback={null}>
           {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
           {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} onStarted={(it) => flash(`${it.name} ajouté à ton compte, téléchargement lancé`)} onError={(m) => flash(simpleError(m))} />}
+          {page === 'stats' && <Stats games={games} openGame={openGame} />}
           {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}
           {page === 'settings' && <Settings key={settingsTab} tab={settingsTab} onGuide={() => setGuide(true)} update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} onProfile={setProfile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
           </Suspense>
