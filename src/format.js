@@ -1,5 +1,6 @@
+// Ordre d'affichage : les plus connues en premier.
 export const PLATFORMS = {
-  steam: 'Steam', epic: 'Epic Games', gog: 'GOG', ea: 'EA', ubisoft: 'Ubisoft', rockstar: 'Rockstar', battlenet: 'Battle.net', riot: 'Riot',
+  steam: 'Steam', epic: 'Epic Games', ea: 'EA', rockstar: 'Rockstar', ubisoft: 'Ubisoft', riot: 'Riot', battlenet: 'Battle.net', gog: 'GOG',
 };
 export const platformName = (p) => PLATFORMS[p] || p;
 
