@@ -159,6 +159,15 @@ export default async function handler(req, res) {
   const q = String((req.query && req.query.q) || '').trim().slice(0, 80);
   if (q.length < 2) { res.setHeader('Cache-Control', 'no-store'); return res.status(400).json({ error: 'Tape au moins 2 lettres.' }); }
 
+  if (req.query.debug === '1') {
+    const out = {};
+    try { const idx = await loadIgIndex(); const m = bestIg(idx, q); out.ig = m && m.url;
+      if (m) { const h = await (await fetch(m.url, { headers: { 'User-Agent': UA, 'Accept-Language': 'fr-FR' } })).text();
+        out.igSnips = [...h.matchAll(/.{0,160}(?:€|price|retail|discount).{0,160}/g)].slice(0, 40).map((x) => x[0]); } } catch (e) { out.igErr = String(e); }
+    try { const r = await fetch(`https://catalog.gog.com/v1/catalog?limit=10&query=like:${encodeURIComponent(q)}&order=desc:score&productType=in:game,pack&countryCode=FR&locale=fr-FR&currencyCode=EUR`);
+      out.gogStatus = r.status; const j = await r.json(); out.gog = (j.products || []).map((x) => [x.title, x.price && x.price.finalMoney]); } catch (e) { out.gogErr = String(e); }
+    res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(out);
+  }
   const key = process.env.ITAD_API_KEY;
   const timed = (pr) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('délai')), 12000))]);
   const igJob = (async () => { const idx = await loadIgIndex(); const m = bestIg(idx, q); return m ? igPrice(m.url) : null; })();
