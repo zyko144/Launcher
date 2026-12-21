@@ -329,13 +329,23 @@ function explain(label) {
   return 'Détection d\'après le comportement du programme, sans virus précis identifié.';
 }
 
+// Dernière version : d'abord par le site (en cache), sinon directement sur GitHub, sinon la dernière déjà vue.
 async function release() {
-  for (const tag of ['stable', 'dernier']) {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`, { headers: { Accept: 'application/vnd.github+json' } });
-    if (r.ok) return r.json();
-  }
+  try {
+    const r = await fetch('/api/version', { cache: 'no-cache' });
+    if (r.ok) return keep(await r.json());
+  } catch {}
+  try {
+    for (const tag of ['stable', 'dernier']) {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (r.ok) return keep(await r.json());
+      if (r.status !== 404) break;
+    }
+  } catch {}
+  try { const saved = JSON.parse(localStorage.getItem('pulse-version')); if (saved) return saved; } catch {}
   throw new Error('aucune version');
 }
+function keep(rel) { try { localStorage.setItem('pulse-version', JSON.stringify(rel)); } catch {} return rel; }
 
 function render(rel) {
   const assets = (rel.assets || []).filter((a) => /\.exe$/i.test(a.name)).sort((a) => (a.name.startsWith('Pulse-Setup') ? -1 : 1));
