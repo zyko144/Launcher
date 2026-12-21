@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-pub const DOWNLOADS: [&str; 2] = ["https://github.com/derrod/legendary/releases/latest/download/legendary_windows_x64.exe", "https://github.com/derrod/legendary/releases/latest/download/legendary.exe"];
+/// Version de Legendary fixée, avec son empreinte SHA-256 : un fichier modifié en route n'est jamais lancé.
+/// (Pour passer à une version plus récente : changer les deux lignes, vérifiées ensemble.)
+pub const DOWNLOAD: &str = "https://github.com/derrod/legendary/releases/download/0.21.1/legendary_windows_x64.exe";
+pub const SHA256: &str = "6be77857dc0a6dd33ea7442ce8b5291944ec6da53757f81ca95b57ce794baf5b";
 /// Page de connexion Epic ; après connexion, Epic affiche un JSON avec « authorizationCode ».
 pub const LOGIN_URL: &str = "https://legendary.gl/epiclogin";
 
@@ -29,17 +32,13 @@ impl Legendary {
     pub async fn ensure(&self, client: &reqwest::Client) -> Result<(), String> {
         if self.available() { return Ok(()); }
         // Fichier d'environ 40 Mo : pas de limite de temps courte.
-        let mut last = String::from("network");
-        let mut bytes = None;
-        for url in DOWNLOADS {
-            match client.get(url).timeout(std::time::Duration::from_secs(900)).send().await {
-                Ok(r) if r.status().is_success() => match r.bytes().await { Ok(b) => { bytes = Some(b); break; } Err(e) => last = format!("network {e}") },
-                Ok(r) => last = format!("network http {}", r.status()),
-                Err(e) => last = format!("network {e}"),
-            }
-        }
-        let Some(bytes) = bytes else { return Err(last) };
+        let bytes = match client.get(DOWNLOAD).timeout(std::time::Duration::from_secs(900)).send().await {
+            Ok(r) if r.status().is_success() => r.bytes().await.map_err(|e| format!("network {e}"))?,
+            Ok(r) => return Err(format!("network http {}", r.status())),
+            Err(e) => return Err(format!("network {e}")),
+        };
         if bytes.len() < 1_000_000 { return Err("network petit".into()); }
+        if crate::sha256_hex(&bytes) != SHA256 { return Err("empreinte : fichier Epic refusé (différent de celui attendu)".into()); }
         if let Some(d) = self.exe.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         let tmp = self.exe.with_extension("tmp");
         std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;

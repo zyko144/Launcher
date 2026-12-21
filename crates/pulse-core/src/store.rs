@@ -29,6 +29,13 @@ pub struct Settings { pub steam_grid_db_key: String, pub steam_api_key: String, 
     pub changed_at: u64 }
 
 impl Settings {
+    /// Clés secrètes (Steam, SteamGridDB) : chiffrées sur le disque, en clair seulement en mémoire.
+    pub fn map_secrets(&mut self, f: fn(&str) -> String) {
+        self.steam_api_key = f(&self.steam_api_key);
+        self.steam_grid_db_key = f(&self.steam_grid_db_key);
+        for k in self.steam_api_keys.iter_mut() { *k = f(k); }
+        self.steam_api_keys.retain(|k| !k.is_empty());
+    }
     pub fn all_keys(&self) -> Vec<String> {
         let mut k: Vec<String> = std::iter::once(self.steam_api_key.clone()).chain(self.steam_api_keys.iter().cloned()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         k.dedup();
@@ -139,6 +146,8 @@ impl LocalStore {
         // Fichier illisible : gardé de côté au lieu d'être écrasé par des données vides à la prochaine sauvegarde.
         if text.as_deref().map(|t| !t.trim().is_empty()).unwrap_or(false) && parsed.is_none() { let _ = fs::copy(&file, file.with_extension("json.illisible")); }
         let mut data: StoreData = parsed.unwrap_or_default();
+        // Clés chiffrées sur le disque (anciennes versions : en clair, chiffrées à la prochaine sauvegarde).
+        data.settings.map_secrets(crate::secure::reveal);
         if let Some(old) = data.steam.take() { if data.steam_accounts.iter().all(|a| a.steam_id != old.steam_id) { data.steam_accounts.push(old); } }
         if data.version < 2 {
             // Les anciennes versions ont mélangé les heures de tous les comptes du PC : on repart propre.
@@ -151,7 +160,9 @@ impl LocalStore {
     pub fn save(&self) {
         if let Some(d) = self.file.parent() { let _ = fs::create_dir_all(d); }
         let tmp = self.file.with_extension("json.tmp");
-        if fs::write(&tmp, serde_json::to_vec_pretty(&self.data).unwrap_or_default()).is_ok() { let _ = fs::rename(&tmp, &self.file); }
+        let mut out = self.data.clone();
+        out.settings.map_secrets(crate::secure::protect);
+        if fs::write(&tmp, serde_json::to_vec_pretty(&out).unwrap_or_default()).is_ok() { let _ = fs::rename(&tmp, &self.file); }
     }
     pub fn set_favorite(&mut self, key: &str, on: bool) {
         if on { self.data.favorites.insert(key.into(), true); } else { self.data.favorites.remove(key); }

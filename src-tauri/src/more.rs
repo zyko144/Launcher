@@ -103,7 +103,19 @@ async fn ensure_steamcmd(p: &Pulse) -> Result<PathBuf, String> {
     std::fs::write(&zip, &bytes).map_err(err)?;
     if !unzip(&zip, &dir).await || !exe.exists() { return Err("Impossible de préparer le téléchargeur Steam.".into()); }
     let _ = std::fs::remove_file(zip);
+    // Sécurité : SteamCMD doit être signé par Valve (signature Windows valide), sinon il est supprimé et jamais lancé.
+    if !signed_by(&exe, "Valve").await {
+        let _ = std::fs::remove_dir_all(&dir);
+        log_to(&p.data_dir, "steamcmd refusé : signature Valve absente ou invalide");
+        return Err("Téléchargeur Steam refusé par sécurité (signature Valve invalide). Réessaie plus tard.".into());
+    }
     Ok(exe)
+}
+
+/// Le programme porte une signature Windows valide de cet éditeur.
+async fn signed_by(exe: &Path, publisher: &str) -> bool {
+    if !cfg!(windows) { return true; }
+    ps(&format!("$s = Get-AuthenticodeSignature -LiteralPath {}; if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match '{}') {{ exit 0 }} else {{ exit 1 }}", q(exe), publisher)).await
 }
 
 /// Comptes Steam de ce PC (nom de connexion, SteamID, pseudo), le principal d'abord.
@@ -585,9 +597,12 @@ async fn ensure_ludusavi(p: &Pulse) -> Result<PathBuf, String> {
     if exe.exists() { return Ok(exe); }
     std::fs::create_dir_all(&dir).map_err(err)?;
     let rel: Value = p.client.get("https://api.github.com/repos/mtkennerly/ludusavi/releases/latest").send().await.map_err(err)?.json().await.map_err(err)?;
-    let url = rel.get("assets").and_then(|a| a.as_array()).and_then(|a| a.iter().find(|x| x.get("name").and_then(|n| n.as_str()).map(|n| n.contains("win64") && n.ends_with(".zip")).unwrap_or(false)))
-        .and_then(|x| x.get("browser_download_url")).and_then(|u| u.as_str()).ok_or("Outil de sauvegarde introuvable.")?.to_string();
+    let asset = rel.get("assets").and_then(|a| a.as_array()).and_then(|a| a.iter().find(|x| x.get("name").and_then(|n| n.as_str()).map(|n| n.contains("win64") && n.ends_with(".zip")).unwrap_or(false))).cloned().ok_or("Outil de sauvegarde introuvable.")?;
+    let url = asset.get("browser_download_url").and_then(|u| u.as_str()).ok_or("Outil de sauvegarde introuvable.")?.to_string();
+    // Empreinte publiée par GitHub pour ce fichier : vérifiée avant de l'ouvrir.
+    let digest = asset.get("digest").and_then(|d| d.as_str()).and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase).ok_or("Outil de sauvegarde impossible à vérifier pour l'instant.")?;
     let bytes = p.client.get(url).timeout(Duration::from_secs(300)).send().await.map_err(err)?.bytes().await.map_err(err)?;
+    if pulse_core::sha256_hex(&bytes) != digest { log_to(&p.data_dir, "ludusavi refusé : empreinte différente"); return Err("Outil de sauvegarde refusé par sécurité (fichier modifié). Réessaie plus tard.".into()); }
     let zip = dir.join("ludusavi.zip");
     std::fs::write(&zip, &bytes).map_err(err)?;
     if !unzip(&zip, &dir).await || !exe.exists() { return Err("Outil de sauvegarde introuvable.".into()); }

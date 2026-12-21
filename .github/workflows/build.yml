@@ -29,6 +29,15 @@ jobs:
       - name: Dépendances
         run: npm ci
 
+      - name: SteamCMD signé par Valve (Pulse refuse tout SteamCMD non signé)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip -OutFile steamcmd.zip
+          Expand-Archive steamcmd.zip -DestinationPath steamcmd-test -Force
+          $s = Get-AuthenticodeSignature -LiteralPath steamcmd-test/steamcmd.exe
+          "$($s.Status) : $($s.SignerCertificate.Subject)"
+          if (-not ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match 'Valve')) { throw "SteamCMD n'est pas signé par Valve" }
+
       - name: Tests (lecture des boutiques, fusion des jeux, textes)
         run: cargo test --manifest-path crates/pulse-core/Cargo.toml
 

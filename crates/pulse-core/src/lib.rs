@@ -5,6 +5,7 @@ pub mod launcher;
 pub mod library;
 pub mod model;
 pub mod registry;
+pub mod secure;
 pub mod store;
 pub mod steamweb;
 pub mod stores;
