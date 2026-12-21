@@ -11,15 +11,17 @@ const ago = (iso) => {
   const m = Math.max(0, (Date.now() - new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z')) / 60000);
   return m < 60 ? `il y a ${Math.max(1, Math.round(m))} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : m < 2880 ? 'hier' : `il y a ${Math.round(m / 1440)} j`;
 };
-const players = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M` : n >= 1e3 ? `${Math.round(n / 1e3).toLocaleString('fr-FR')} k` : `${n}`);
+export const players = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M` : n >= 1e3 ? `${Math.round(n / 1e3).toLocaleString('fr-FR')} k` : `${n}`);
 
 // Roblox : Pulse installe et met à jour le moteur officiel lui-même, puis lance le jeu choisi.
-// Pas de site, pas de launcher Roblox : un clic sur un jeu et la partie démarre.
-export function Roblox({ flash }) {
+// Pas de site, pas de launcher Roblox : un clic ouvre la fiche du jeu, « Jouer » démarre la partie.
+let lastSearch = ''; // gardée quand on revient d'une fiche
+
+export function Roblox({ flash, openRobloxGame }) {
   const [status, setStatus] = useState(null);
   const [games, setGames] = useState(null);
   const [err, setErr] = useState(null);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(lastSearch);
   const [prog, setProg] = useState(null);
   const [starting, setStarting] = useState(null);
   const [account, setAccount] = useState(undefined);
@@ -45,6 +47,7 @@ export function Roblox({ flash }) {
   const disconnect = () => { api.robloxDisconnect(); setAccount(null); };
   useEffect(() => {
     clearTimeout(timer.current);
+    lastSearch = q;
     const t = q.trim();
     timer.current = setTimeout(() => {
       const n = ++seq.current;
@@ -56,23 +59,22 @@ export function Roblox({ flash }) {
     }, t ? 300 : 0);
   }, [q]);
 
-  const play = async (g) => {
+  const openApp = async () => {
     if (starting) return;
-    setStarting(g ? g.placeId : 'app');
+    setStarting(true);
     try {
-      await api.robloxPlay(g ? g.placeId : null);
-      flash(g ? `${g.name} démarre…` : 'Roblox s’ouvre…');
+      await api.robloxPlay(null);
+      flash('Roblox s’ouvre…');
       setStatus((s) => ({ ...s, installed: true, upToDate: true }));
     } catch (e) { flash(simpleError(e)); }
-    finally { setTimeout(() => { setStarting(null); loadRecent(); }, 2500); }
+    finally { setTimeout(() => setStarting(null), 2500); }
   };
 
   const card = (g, i, when) => (
-    <motion.button key={g.universeId} className={'s-card rbx-card' + (starting === g.placeId ? ' on' : '')} onClick={() => play(g)} disabled={!!prog}
+    <motion.button key={g.universeId} className="s-card rbx-card" onClick={() => openRobloxGame(g)}
       initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: Math.min(i, 12) * 0.03, ease }}>
       <div className="s-img">
         {g.image && !broken.has(g.universeId) ? <img src={g.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken((b) => new Set(b).add(g.universeId))} /> : <div className="s-noimg">{g.name}</div>}
-        <span className="rbx-play">{starting === g.placeId ? <Icon name="loader" size={18} className="spin" /> : <Icon name="play" size={16} />}</span>
       </div>
       <div className="s-info">
         <b>{g.name}</b>
@@ -101,7 +103,7 @@ export function Roblox({ flash }) {
             <span>{status && !status.installed ? 'Pulse l’installe tout seul au premier lancement d’un jeu.' : 'Installé et mis à jour par Pulse, sans le launcher Roblox.'}</span>
           </>}
         </div>
-        <button className="btn-ghost" onClick={() => play(null)} disabled={!!starting || !!prog}><Icon name="external" size={15} />Ouvrir Roblox</button>
+        <button className="btn-ghost" onClick={openApp} disabled={!!starting || !!prog}><Icon name="external" size={15} />Ouvrir Roblox</button>
       </div>
 
       <div className="rbx-account glass">

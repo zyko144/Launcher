@@ -84,6 +84,10 @@ const web = {
   robloxGames: async (q) => [['Brookhaven RP', 612000], ['Adopt Me!', 154000], ['Blox Fruits', 398000], ['Grow a Garden', 1210000], ['Murder Mystery 2', 96000], ['Jailbreak', 41000], ['Tower of Hell', 38000], ['DOORS', 27000], ['Arsenal', 19000], ['Natural Disaster Survival', 12000], ['Royale High', 22000], ['Build A Boat', 15000]]
     .filter(([n]) => !q || n.toLowerCase().includes(q.toLowerCase())).map(([name, players], i) => ({ placeId: 1000 + i, universeId: 2000 + i, name, players, creator: 'Studio', image: null })),
   robloxPlay: async () => true,
+  robloxDetail: async (id) => {
+    const g = (await web.robloxGames()).find((x) => x.universeId === id) || {};
+    return { ...g, description: "Bienvenue ! (Texte d'exemple : dans l'appli, la vraie description vient de Roblox.)\n\nConstruis ta maison, choisis un métier et joue avec tes amis.\n\n- Nouvelles voitures\n- Nouveaux quartiers", visits: 74200000000, favorites: 25300000, likes: 6900000, dislikes: 1100000, maxPlayers: 18, price: null, genre: 'Roleplay', created: '2020-04-21T00:00:00Z', updated: new Date(Date.now() - 2 * 86400000).toISOString(), images: [g.image, g.image, g.image].filter(Boolean) };
+  },
   robloxRecent: async () => (await web.robloxGames()).slice(0, 10).map((g, i) => ({ ...g, lastPlayed: new Date(Date.now() - (i * 7 + 1) * 3600000).toISOString() })),
   robloxAccount: async () => web._rbx || null,
   robloxConnect: async (name) => (web._rbx = { id: 1, name, displayName: name, avatar: null }),
@@ -194,6 +198,7 @@ function tauriApi() {
     robloxStatus: () => call('roblox_status'),
     robloxGames: (query) => call('roblox_games', { query }),
     robloxPlay: (placeId) => call('roblox_play', { placeId: placeId ?? null }),
+    robloxDetail: (universeId) => call('roblox_detail', { universeId }),
     robloxRecent: () => call('roblox_recent'),
     robloxAccount: () => call('roblox_account'),
     robloxConnect: (username) => call('roblox_connect', { username }),

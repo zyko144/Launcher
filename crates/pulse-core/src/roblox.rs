@@ -243,6 +243,18 @@ impl Roblox {
         Ok(universes.iter().filter_map(|u| by_id.remove(u)).collect())
     }
 
+    /// Fiche complète d'un jeu : description, joueurs, avis, visites, favoris et images.
+    pub async fn detail(&self, universe: u64) -> Result<Value, String> {
+        let urls = [
+            format!("https://games.roblox.com/v1/games?universeIds={universe}"),
+            format!("https://games.roblox.com/v1/games/votes?universeIds={universe}"),
+            format!("https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds={universe}&countPerUniverse=10&defaults=true&size=768x432&format=Png&isCircular=false"),
+        ];
+        let (info, votes, thumbs) = tokio::join!(self.get_json(&urls[0]), self.get_json(&urls[1]), self.get_json(&urls[2]));
+        // Avis ou images indisponibles : la fiche s'affiche quand même sans eux.
+        detail_json(&info?, &votes.unwrap_or_default(), &thumbs.unwrap_or_default()).ok_or_else(|| "Ce jeu Roblox est introuvable.".into())
+    }
+
     pub async fn popular(&self) -> Result<Vec<RobloxGame>, String> {
         let found = futures_util::future::join_all(POPULAR.iter().map(|p| self.universe_of(*p))).await;
         let mut games = self.describe(&found.into_iter().flatten().collect::<Vec<_>>()).await?;
@@ -389,6 +401,21 @@ impl Roblox {
     pub fn disconnect(&self) { self.save_account(None); }
 }
 
+/// Assemble les trois réponses de Roblox. Les champs absents restent « null », jamais un faux zéro.
+fn detail_json(info: &Value, votes: &Value, thumbs: &Value) -> Option<Value> {
+    let g = info["data"].get(0)?;
+    let v = &votes["data"][0];
+    let images: Vec<&str> = thumbs["data"][0]["thumbnails"].as_array().into_iter().flatten()
+        .filter_map(|t| t["imageUrl"].as_str()).filter(|u| u.starts_with("https://")).collect();
+    let genre = [&g["genre_l2"], &g["genre_l1"], &g["genre"]].into_iter().filter_map(|x| x.as_str()).find(|x| !x.is_empty() && *x != "All");
+    Some(json!({
+        "placeId": g["rootPlaceId"], "universeId": g["id"], "name": g["name"], "description": g["description"],
+        "creator": g["creator"]["name"], "players": g["playing"], "visits": g["visits"], "favorites": g["favoritedCount"],
+        "maxPlayers": g["maxPlayers"], "price": g["price"], "created": g["created"], "updated": g["updated"], "genre": genre,
+        "likes": v["upVotes"], "dislikes": v["downVotes"], "images": images,
+    }))
+}
+
 /// Toutes les valeurs `universeId` d'une réponse de recherche, dans l'ordre.
 fn collect_universes(v: &Value, out: &mut Vec<u64>) {
     match v {
@@ -440,6 +467,19 @@ mod tests {
         assert_eq!(g[0], Played { place_id: 4924922222, universe_id: Some(1686885941), at: "2026-12-20T18:01:02".into() });
         assert_eq!(g[1].place_id, 920587237);
         assert_eq!(g[1].at, "2026-01-01T00:00:00");
+    }
+
+    #[test]
+    fn detail_merges_answers_and_keeps_missing_fields_null() {
+        let info = json!({ "data": [{ "id": 7, "rootPlaceId": 9, "name": "Jeu", "description": "Salut", "creator": { "name": "Studio" }, "playing": 12, "visits": 3400, "favoritedCount": 5, "maxPlayers": 20, "genre": "All", "genre_l1": "Simulation", "genre_l2": "" }] });
+        let votes = json!({ "data": [{ "id": 7, "upVotes": 90, "downVotes": 10 }] });
+        let thumbs = json!({ "data": [{ "universeId": 7, "thumbnails": [{ "state": "Completed", "imageUrl": "https://tr.rbxcdn.com/a" }, { "state": "Pending", "imageUrl": null }] }] });
+        let d = detail_json(&info, &votes, &thumbs).unwrap();
+        assert_eq!((d["likes"].as_u64(), d["dislikes"].as_u64(), d["genre"].as_str()), (Some(90), Some(10), Some("Simulation")));
+        assert_eq!(d["images"], json!(["https://tr.rbxcdn.com/a"]));
+        let d = detail_json(&info, &Value::Null, &Value::Null).unwrap();
+        assert!(d["likes"].is_null() && d["images"].as_array().unwrap().is_empty());
+        assert!(detail_json(&json!({ "data": [] }), &votes, &thumbs).is_none());
     }
 
     #[test]

@@ -1286,6 +1286,11 @@ async fn roblox_play(p: S<'_>, place_id: Option<u64>) -> Result<bool, String> {
 }
 
 #[tauri::command]
+async fn roblox_detail(p: S<'_>, universe_id: u64) -> Result<Value, String> {
+    roblox(&p).detail(universe_id).await
+}
+
+#[tauri::command]
 async fn roblox_recent(p: S<'_>) -> Result<Value, String> {
     Ok(json!(roblox(&p).recent().await?))
 }
@@ -1907,7 +1912,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library_get, library_rescan, game_launch, game_install, steam_libraries, game_prefer, game_verify, game_uninstall, game_clips, clip_open, game_achievements, platforms_status, platforms_set, open_launcher, download_pause, download_first, download_cancel, game_favorite, game_folder, game_refresh_art, game_details, game_wallpaper,
             settings_get, settings_set, settings_export, settings_import, boot_ok, cloud_merge, open_url, log_error, demo_ready,
-            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, roblox_status, roblox_games, roblox_play, roblox_recent, roblox_account, roblox_connect, roblox_disconnect, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, play_stats, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
+            steam_status, steam_connect, steam_disconnect, steam_set_primary, steam_api_key, steam_login, win, update_check, update_install, epic_status, epic_login, epic_login_code, epic_logout, install_locations, store_featured, store_get_free, store_search, store_details, roblox_status, roblox_games, roblox_play, roblox_detail, roblox_recent, roblox_account, roblox_connect, roblox_disconnect, friends_list, friend_common, steam_friend_action, steam_avatar, game_update, game_stop, steamcmd_login, steamcmd_login_continue, steamcmd_login_cancel, game_size, steam_chat, game_saves, play_stats, steam_open, disk_status, disk_scan, disk_scan_enable, platform_icons, steam_key_wizard
         ])
         .build(tauri::generate_context!())
         .expect("Pulse n'a pas pu démarrer")

@@ -652,9 +652,6 @@ small.online { color: #57cbde !important; }
 .rbx-connect .btn-play { height: 40px; padding: 0 18px; }
 .rbx-card { flex: initial; }
 .rbx-card .s-img { position: relative; }
-.rbx-play { position: absolute; right: 10px; bottom: 10px; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #05060a; opacity: 0; transform: translateY(6px) scale(0.9); transition: opacity 0.25s var(--ease), transform 0.25s var(--ease); }
-.rbx-card:hover .rbx-play, .rbx-card.on .rbx-play { opacity: 1; transform: none; }
-.rbx-card:disabled { cursor: progress; opacity: 0.6; }
 .rbx-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #3ecf8e; margin-right: 6px; vertical-align: 1px; box-shadow: 0 0 6px #3ecf8e; }
 .rbx-card .s-img { aspect-ratio: 16 / 9; }
 .rbx-title { display: flex; align-items: center; gap: 14px; }
@@ -671,4 +668,12 @@ small.online { color: #57cbde !important; }
 .rbx-card .s-noimg { padding-bottom: 58px; font-size: 0; }
 .rbx-card .s-info { position: absolute; inset: auto 0 0; padding: 40px 14px 12px; background: linear-gradient(transparent, rgba(5, 6, 10, 0.9)); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); pointer-events: none; }
 .rbx-card .s-info span { color: rgba(245, 247, 250, 0.82); }
-.rbx-card .rbx-play { top: 10px; bottom: auto; }
+
+/* Fiche d'un jeu Roblox */
+.rbx-name { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 0.08em; }
+.rbx-dl { width: min(420px, 60vw); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.rbx-likes { grid-column: 1 / -1; }
+.rbx-likebar { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); overflow: hidden; margin: 2px 0 6px; }
+.rbx-likebar i { display: block; height: 100%; border-radius: 6px; background: #fff; }
+.rbx-shot { cursor: default; }
+.g-card p.rbx-desc { white-space: pre-line; overflow-wrap: anywhere; }

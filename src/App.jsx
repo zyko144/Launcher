@@ -19,6 +19,7 @@ setTimeout(() => { import('./pages/Settings.jsx'); import('./pages/Store.jsx'); 
 const Settings = lazy(() => import('./pages/Settings.jsx').then((m) => ({ default: m.Settings })));
 const Store = lazy(() => import('./pages/Store.jsx').then((m) => ({ default: m.Store })));
 const Roblox = lazy(() => import('./pages/Roblox.jsx').then((m) => ({ default: m.Roblox })));
+const RobloxGame = lazy(() => import('./pages/RobloxGame.jsx').then((m) => ({ default: m.RobloxGame })));
 const StoreGame = lazy(() => import('./pages/StoreGame.jsx').then((m) => ({ default: m.StoreGame })));
 const Stats = lazy(() => import('./pages/Stats.jsx').then((m) => ({ default: m.Stats })));
 const Friends = lazy(() => import('./pages/Friends.jsx').then((m) => ({ default: m.Friends })));
@@ -54,6 +55,7 @@ export default function App() {
   const [installFor, setInstallFor] = useState(null);
   const [failures, setFailures] = useState({});
   const [storeItem, setStoreItem] = useState(null);
+  const [rbxGame, setRbxGame] = useState(null);
   const [friends, setFriends] = useState({ friends: null, error: null });
   const [epicAccount, setEpicAccount] = useState(null);
   // Compte Epic : relu quand la bibliothèque change, au plus toutes les 10 s (elle se met à jour souvent).
@@ -250,6 +252,7 @@ export default function App() {
     const h = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => (p == null ? '' : null)); }
       else if (e.key === 'Escape' && page === 'game' && palette == null) setPage('library');
+      else if (e.key === 'Escape' && page === 'robloxgame' && palette == null) setPage('roblox');
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -383,10 +386,10 @@ export default function App() {
   return (
     <div className="app">
       <GameMenu byKey={byKey} onPlay={play} onInstall={install} onFavorite={favorite} onOpen={openGame} onPrefer={prefer} onFolder={(g) => api.openFolder(g.key)} onCancel={cancelDl} onVerify={verifyGame} onUninstall={uninstallGame} progress={progress} />
-      <Backdrop game={page === 'store' || page === 'roblox' || page === 'friends' || page === 'stats' ? null : page === 'storegame' ? (storeItem ? { key: `store:${storeItem.appId}`, title: storeItem.name, art: { hero: storeItem.image } } : null) : shown} dim={dim} />
+      <Backdrop game={page === 'store' || page === 'roblox' || page === 'friends' || page === 'stats' ? null : page === 'storegame' ? (storeItem ? { key: `store:${storeItem.appId}`, title: storeItem.name, art: { hero: storeItem.image } } : null) : page === 'robloxgame' && rbxGame ? { key: `roblox:${rbxGame.universeId}`, title: `Roblox ${rbxGame.name}`, art: { hero: rbxGame.image } } : shown} dim={dim} />
       <TopBar profile={profile} email={session && session.user.email} syncing={syncing}
-        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'roblox' || page === 'friends' || page === 'stats' || page === 'storegame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} updates={games.filter((g) => g.update && g.installed && !(progress[g.key] && !progress[g.key].done))} onUpdate={updateGame} onFirst={(g) => api.downloadFirst(g.key).then(() => flash(`${g.title} passe en premier.`)).catch((e) => flash(simpleError(e)))} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
-      <Rail page={inFeed ? section : page} go={go} />
+        solid={(inFeed && section === 'library') || page === 'settings' || page === 'game' || page === 'store' || page === 'roblox' || page === 'friends' || page === 'stats' || page === 'storegame' || page === 'robloxgame'} friends={friends.friends} onFriends={() => go('friends')} update={update && update.available ? { onClick: doUpdate, busy: updating } : null} downloads={<Downloads items={downloads} updates={games.filter((g) => g.update && g.installed && !(progress[g.key] && !progress[g.key].done))} onUpdate={updateGame} onFirst={(g) => api.downloadFirst(g.key).then(() => flash(`${g.title} passe en premier.`)).catch((e) => flash(simpleError(e)))} onPause={pauseDl} onCancel={cancelDl} onOpen={openGame} />} onSearch={() => setPalette('')} onLogout={logout} onLogin={() => setShowLogin(true)} onSettings={() => go('settings')} />
+      <Rail page={inFeed ? section : page === 'robloxgame' ? 'roblox' : page} go={go} />
 
       <AnimatePresence initial={false}>
         <motion.main key={page === 'game' ? `game-${current ? current.title : gameKey}` : page === 'storegame' ? `sg-${storeItem && storeItem.appId}` : inFeed ? 'feed' : page} className="page" {...pageMotion}>
@@ -400,7 +403,8 @@ export default function App() {
           <Suspense fallback={null}>
           {page === 'store' && <Store games={games} openStoreGame={(it) => { setStoreItem(it); setPage('storegame'); }} />}
           {page === 'storegame' && storeItem && <StoreGame item={storeItem} games={games} dim={dim} back={() => setPage('store')} onOpenGame={openGame} onInstall={install} onStarted={(it) => flash(`${it.name} ajouté à ton compte, téléchargement lancé`)} onError={(m) => flash(simpleError(m))} />}
-          {page === 'roblox' && <Roblox flash={flash} />}
+          {page === 'roblox' && <Roblox flash={flash} openRobloxGame={(g) => { setRbxGame(g); setPage('robloxgame'); }} />}
+          {page === 'robloxgame' && rbxGame && <RobloxGame item={rbxGame} dim={dim} flash={flash} back={() => setPage('roblox')} />}
           {page === 'stats' && <Stats games={games} openGame={openGame} />}
           {page === 'friends' && <Friends friends={friends.friends} error={friends.error} games={games} onPlay={play} onInstall={install} openGame={openGame} onLink={() => setSteamSetup(true)} />}
           {page === 'settings' && <Settings key={settingsTab} tab={settingsTab} onGuide={() => setGuide(true)} update={update} onUpdate={doUpdate} updating={updating} onCheckUpdate={() => api.checkUpdate && api.checkUpdate().then(setUpdate)} profile={profile} onProfile={setProfile} email={session && session.user.email} platforms={lib.platforms} onLogout={logout} onLogin={() => setShowLogin(true)} onRescan={rescan} />}
