@@ -93,14 +93,14 @@ const NAV = [
 
 // Barre de gauche. Clic simple, ou appui maintenu puis glisser : la pastille blanche suit le doigt et on va sur
 // l'onglet en relâchant.
-// Boutiques où on a des jeux : leurs logos se déplient sous « Bibliothèque » au survol d'« Accueil ».
+// Boutiques où on a des jeux : leurs logos se déplient sous « Bibliothèque » au survol, et restent ouverts sur sa page.
 // Un clic ouvre la bibliothèque, déjà triée sur cette boutique.
 const shopsOf = (games) => Object.keys(PLATFORMS).filter((p) => games.some((g) => g.platform === p || (g.alsoOn || []).includes(p)));
-function Shops({ list, current, onPick }) {
+function Shops({ list, current, onPick, size, max }) {
   return (
     <motion.div className="rail-shops" onPointerDown={(e) => e.stopPropagation()}
       initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}>
-      <div>{list.map((p) => <button key={p} className={current === p ? 'on' : ''} aria-label={`Jeux ${platformName(p)}`} style={{ '--neon': COLORS[p] }} onClick={() => onPick(p)}><BrandLogo platform={p} size={19} /></button>)}</div>
+      <div style={{ '--shop': `${size}px`, maxHeight: max }}>{list.map((p) => <button key={p} className={current === p ? 'on' : ''} aria-label={`Jeux ${platformName(p)}`} style={{ '--neon': COLORS[p] }} onClick={() => onPick(p)}><BrandLogo platform={p} size={19} /></button>)}</div>
     </motion.div>
   );
 }
@@ -111,10 +111,14 @@ export function Rail({ page, go, games = [], filter, onPlatform }) {
   const menuTimer = useRef(null);
   const hover = (on) => { clearTimeout(menuTimer.current); menuTimer.current = setTimeout(() => setMenu(on), on ? 140 : 240); };
   const shops = shopsOf(games);
-  const open = menu && !drag && shops.length > 0;
-  // Pas assez de place en dessous : la barre remonte juste de ce qu'il faut (371 = sa hauteur repliée).
-  const vh = window.innerHeight, base = (vh - 371) / 2;
-  const lift = open ? Math.min(Math.max(0, base + 371 + shops.length * 36 + 14 + 12 - vh), Math.max(0, base - 84)) : 0;
+  const stay = page === 'library'; // sur la page Bibliothèque, le menu reste déplié
+  const open = (menu || stay) && !drag && shops.length > 0;
+  // 371 = hauteur de la barre repliée. Au simple survol elle ne bouge pas (sinon « Bibliothèque » partirait sous la
+  // souris) : les logos se serrent. Sur la page Bibliothèque, elle remonte s'il manque de la place.
+  const vh = window.innerHeight, base = Math.max(0, (vh - 371) / 2);
+  const room = vh - base - 371 - 12, most = stay ? room + Math.max(0, base - 84) : room;
+  const size = Math.max(24, Math.min(34, Math.floor((most - 14) / shops.length) - 2));
+  const lift = open && stay ? Math.min(Math.max(0, shops.length * (size + 2) + 14 - room), Math.max(0, base - 84)) : 0;
   const closeMenu = () => { clearTimeout(menuTimer.current); setMenu(false); };
   useEffect(() => () => clearTimeout(menuTimer.current), []);
   useEffect(() => {
@@ -187,7 +191,7 @@ export function Rail({ page, go, games = [], filter, onPlatform }) {
     <button key={n.id} ref={(el) => { btnRefs.current[n.id] = el; }}
       className={`rail-btn ${active === n.id && !drag ? 'active' : ''} ${drag && over === n.id ? 'over' : ''}`}
       onClick={(e) => { if (dragged.current) { e.preventDefault(); dragged.current = false; return; } closeMenu(); go(n.id); }}
-      {...(n.id === 'home' ? { onMouseEnter: () => { if (!press.current) hover(true); }, 'aria-expanded': menu } : {})}
+      {...(n.id === 'library' ? { onMouseEnter: () => { if (!press.current) hover(true); }, 'aria-expanded': open } : {})}
       aria-label={n.label} aria-current={active === n.id ? 'page' : undefined}>
       {active === n.id && <motion.span layoutId="rail-pill" className="rail-pill" animate={{ opacity: drag ? 0 : 1 }} transition={justDragged.current ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34, opacity: { duration: 0 } }} />}
       {n.img ? <img className="rail-img" src={n.img} alt="" /> : <Icon name={n.icon} />}
@@ -205,7 +209,7 @@ export function Rail({ page, go, games = [], filter, onPlatform }) {
       </AnimatePresence>
       {NAV.map((n) => (n.id !== 'library' ? btn(n) : [btn(n), (
         <AnimatePresence key="shops" initial={false}>
-          {open && <Shops key="shops" list={shops} current={page === 'library' ? filter : null} onPick={(p) => { closeMenu(); onPlatform(p); }} />}
+          {open && <Shops key="shops" list={shops} current={page === 'library' ? filter : null} size={size} max={most - 6} onPick={(p) => { closeMenu(); onPlatform(p); }} />}
         </AnimatePresence>
       )]))}
       <span className="rail-sep" />

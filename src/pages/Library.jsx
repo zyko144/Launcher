@@ -9,7 +9,6 @@ const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, filter, setFilter, embedded, progress = {} }) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('recent');
-  const counts = (platforms && platforms.detected) || {};
   const list = useMemo(() => {
     const t = fold(q.trim());
     let l = games.filter((g) => {
@@ -31,7 +30,7 @@ export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, fil
     <Wrap className={embedded ? 'lib-embedded' : 'page-scroll'}>
       <div className="lib-head">
         <h1>Bibliothèque</h1>
-        <span className="count">{list.length} jeu{list.length > 1 ? 'x' : ''}</span>
+        <span className="count">{list.length} jeu{list.length > 1 ? 'x' : ''}{PLATFORMS[filter] ? ` ${platformName(filter)}` : ''}</span>
         <div className="lib-tools">
           <label className="field"><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrer…" aria-label="Filtrer les jeux" /></label>
           <LayoutGroup id="sort">
@@ -50,7 +49,6 @@ export function Library({ games, platforms, onOpen, onPlay, setFocusPreview, fil
         {chip('all', 'Tout', games.length)}
         {chip('installed', 'Installés', games.filter((g) => g.installed).length)}
         {chip('favorites', 'Favoris', games.filter((g) => g.favorite).length)}
-        {Object.keys(PLATFORMS).filter((p) => counts[p]).map((p) => chip(p, platformName(p), counts[p]))}
       </div>
       {list.length === 0 ? <div className="empty">Aucun jeu ici.</div> : (
         <div className="grid">
