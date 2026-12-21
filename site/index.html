@@ -171,6 +171,22 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 .lightbox img { max-width: min(1600px, 100%); max-height: 100%; border-radius: 14px; box-shadow: 0 40px 120px rgba(0, 0, 0, 0.8); }
 .lb-close { position: absolute; top: 18px; right: 18px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 16px; cursor: pointer; }
 @keyframes lbin { from { opacity: 0; } }
+
+/* Ce qui fait la différence */
+.diff { list-style: none; margin: 48px auto 0; padding: 0; max-width: 720px; text-align: left; }
+.diff li { padding: 20px 0; border-bottom: 1px solid var(--line); font-size: clamp(18px, 2vw, 21px); color: var(--gray); font-weight: 500; letter-spacing: -0.012em; }
+.diff li:last-child { border-bottom: 0; }
+.diff b { color: var(--text); font-weight: 600; }
+/* Explication des alertes antivirus */
+.why { margin: 0 40px 26px; border-top: 1px solid var(--line); }
+.why summary { padding: 18px 0 6px; font-size: 15px; font-weight: 500; color: var(--blue); }
+.why summary::after { color: var(--blue); font-size: 20px; }
+.why-body { color: var(--gray); font-size: 15px; line-height: 1.55; padding-bottom: 6px; }
+.why-body p { margin: 10px 0; }
+.why-body b { color: var(--text); font-weight: 600; }
+.why-body ul { margin: 6px 0; padding-left: 20px; }
+.why-body li { margin: 4px 0; }
+@media (max-width: 860px) { .why { margin: 0 24px 22px; } }
 </style>
 </head>
 <body>
@@ -206,7 +222,16 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   </section>
 
   <section class="s center" id="bibliotheque">
-    <div class="wrap"><h2 class="reveal">Une seule bibliothèque.<br>Sans ouvrir Steam ni Epic.</h2><p class="intro reveal">Installe, mets à jour et lance tes jeux directement dans Pulse.</p></div>
+    <div class="wrap">
+      <h2 class="reveal">Il gère tes jeux.<br><span class="gray">Pas seulement leur liste.</span></h2>
+      <ul class="diff">
+        <li class="reveal"><b>Installe et met à jour</b> tes jeux Steam et Epic, sans ouvrir leurs applis.</li>
+        <li class="reveal"><b>Un jeu en double ?</b> Une seule fiche, et tu choisis où le lancer.</li>
+        <li class="reveal"><b>Plusieurs comptes Steam.</b> Pulse bascule pour toi.</li>
+        <li class="reveal"><b>Une mise à jour rate ?</b> L'ancienne version revient toute seule.</li>
+        <li class="reveal"><b>Chaque version analysée</b> publiquement, et tes clés chiffrées.</li>
+      </ul>
+    </div>
   </section>
 
   <section class="s" id="fonctions">
@@ -236,6 +261,18 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
           <a class="more" id="vt-release" href="https://github.com/zyko144/launcher/releases" target="_blank" rel="noopener">Page de la version</a>
         </div>
         <div class="files" id="files"><div class="file"><div class="skeleton"></div></div></div>
+        <details class="why" id="why" hidden>
+          <summary>Afficher plus de détails</summary>
+          <div class="why-body">
+            <p><b>Pourquoi quelques alertes ?</b> Certains antivirus ne cherchent pas de virus connu : ils devinent d'après le comportement d'un programme. Pulse fait des choses qui leur paraissent inhabituelles :</p>
+            <ul>
+              <li>il n'a pas encore de signature payante, donc Windows et ces antivirus ne le connaissent pas ;</li>
+              <li>il ferme ou met en pause d'autres programmes (Steam, téléchargements, jeux qui tournent encore) ;</li>
+              <li>il peut se lancer au démarrage de Windows et se mettre à jour tout seul.</li>
+            </ul>
+            <p><b>Ce qui compte :</b> l'antivirus de Windows (Microsoft Defender) et les antivirus les plus connus ne détectent rien. Chaque rapport est public : clique sur « Voir sur VirusTotal » pour voir le détail antivirus par antivirus.</p>
+          </div>
+        </details>
       </div>
     </div>
   </section>
@@ -319,6 +356,8 @@ function render(rel) {
         ${link ? `<a class="link" href="${esc(link)}" target="_blank" rel="noopener">Voir sur VirusTotal ↗</a>` : ''}</div>
     </div>`;
   });
+  // Explication affichée seulement s'il y a des alertes.
+  if (known && clean < known) document.getElementById('why').hidden = false;
   $('files').innerHTML = rows.join('') || '<div class="file"><div class="name">Aucun fichier publié pour l\'instant.</div></div>';
   $('vt-title').textContent = known && clean === known ? `Aucun virus détecté par ${total} antivirus.` : known ? `Analysé par ${total} antivirus.` : 'Analyse antivirus.';
 }
