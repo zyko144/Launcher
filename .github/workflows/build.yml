@@ -134,6 +134,8 @@ jobs:
       # Chaque version est envoyée à VirusTotal (plus de 60 antivirus) ; le résultat et le lien public sont
       # ajoutés à la page de téléchargement. Clé gratuite VirusTotal à mettre dans le secret VT_API_KEY.
       - name: Analyse antivirus (VirusTotal)
+        # Une panne de VirusTotal ne bloque jamais la publication.
+        continue-on-error: true
         timeout-minutes: 25
         shell: pwsh
         run: |
@@ -166,7 +168,7 @@ jobs:
               # Nom des antivirus qui signalent quelque chose, pour que chacun puisse juger.
               $who = @($j.Results.PSObject.Properties | Where-Object { $_.Value.category -in @('malicious', 'suspicious') } | ForEach-Object { $_.Name })
               $names = if ($who.Count) { " ($($who -join ', '))" } else { '' }
-              $lines += "- $($j.Name) : **$bad détection$(if ($bad -gt 1) { s }) sur $total antivirus**$names — [voir l'analyse]($link)"
+              $lines += "- $($j.Name) : **$bad détection$(if ($bad -gt 1) { "s" }) sur $total antivirus**$names — [voir l'analyse]($link)"
             } else {
               $lines += "- $($j.Name) : analyse en cours — [voir l'analyse]($link)"
             }
