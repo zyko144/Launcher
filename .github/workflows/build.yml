@@ -10,6 +10,9 @@ permissions:
 jobs:
   pulse:
     runs-on: windows-latest
+    env:
+      # Clé gratuite VirusTotal (secret du dépôt) : sans elle, l'analyse antivirus est sautée.
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -116,6 +119,48 @@ jobs:
           git commit -q -m "Captures du commit $sha"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" captures
 
+      - name: Préparer les .exe
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force out-exe | Out-Null
+          Copy-Item src-tauri/target/release/pulse.exe "out-exe/Pulse-portable-$v.exe"
+          Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *.exe | ForEach-Object { Copy-Item $_.FullName "out-exe/Pulse-Setup-$v.exe" }
+          Get-ChildItem out-exe | ForEach-Object { "$($_.Name) : $([math]::Round($_.Length / 1MB, 1)) Mo" }
+
+      # Chaque version est envoyée à VirusTotal (plus de 60 antivirus) ; le résultat et le lien public sont
+      # ajoutés à la page de téléchargement. Clé gratuite VirusTotal à mettre dans le secret VT_API_KEY.
+      - name: Analyse antivirus (VirusTotal)
+        if: ${{ env.VT_API_KEY != '' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $h = @{ 'x-apikey' = $env:VT_API_KEY }
+          $lines = @()
+          foreach ($f in Get-ChildItem out-exe -Filter *.exe) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            $up = curl.exe -s -H "x-apikey: $env:VT_API_KEY" -F "file=@$($f.FullName)" https://www.virustotal.com/api/v3/files | ConvertFrom-Json
+            $id = $up.data.id
+            $stats = $null
+            # Version gratuite : 4 demandes par minute au plus, donc une vérification toutes les 20 s.
+            for ($i = 0; $i -lt 30 -and $id; $i++) {
+              Start-Sleep -Seconds 20
+              $a = Invoke-RestMethod -Headers $h "https://www.virustotal.com/api/v3/analyses/$id"
+              if ($a.data.attributes.status -eq 'completed') { $stats = $a.data.attributes.stats; break }
+            }
+            $link = "https://www.virustotal.com/gui/file/$hash"
+            if ($stats) {
+              $total = $stats.malicious + $stats.suspicious + $stats.undetected + $stats.harmless
+              $bad = $stats.malicious + $stats.suspicious
+              $lines += "- $($f.Name) : **$bad détection sur $total antivirus** — [voir l'analyse]($link)"
+            } else {
+              $lines += "- $($f.Name) : analyse en cours — [voir l'analyse]($link)"
+            }
+            "$($f.Name) : $hash"
+          }
+          $lines | Set-Content vt.md -Encoding utf8
+          Get-Content vt.md
+
       - name: Publier les .exe (Release « dernier »)
         shell: pwsh
         env:
@@ -123,15 +168,18 @@ jobs:
         run: |
           $sha = git rev-parse --short HEAD
           $v = (Get-Content package.json | ConvertFrom-Json).version
-          New-Item -ItemType Directory -Force out-exe | Out-Null
-          Copy-Item src-tauri/target/release/pulse.exe "out-exe/Pulse-portable-$v.exe"
-          Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *.exe | ForEach-Object { Copy-Item $_.FullName "out-exe/Pulse-Setup-$v.exe" }
-          Get-ChildItem out-exe | ForEach-Object { "$($_.Name) : $([math]::Round($_.Length / 1MB, 1)) Mo" }
+          $notes = @("Construit automatiquement par GitHub à partir du code ($sha). Windows 10/11 64 bits. « Pulse-Setup » s'installe, « Pulse-portable » se lance sans installation.", "")
+          if (Test-Path vt.md) { $notes += "### Analyse antivirus"; $notes += "Chaque version est vérifiée automatiquement par plus de 60 antivirus (VirusTotal) :"; $notes += (Get-Content vt.md); $notes += "" }
+          $notes += "### Empreintes SHA-256"
+          foreach ($f in Get-ChildItem out-exe -Filter *.exe) { $notes += "- $($f.Name) : ``$((Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower())``" }
+          $notes += ""
+          $notes += "Pulse n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires » puis « Exécuter quand même »."
+          $notes | Set-Content notes.md -Encoding utf8
           $files = Get-ChildItem out-exe | ForEach-Object { $_.FullName }
           gh release delete dernier --yes --cleanup-tag 2>$null
           gh release create dernier @files --prerelease `
             --title "Pulse $v ($sha)" `
-            --notes "Construit automatiquement ($sha), version Rust (Tauri). Windows 10/11 64 bits. « Pulse-Setup » s'installe, « Pulse-portable » se lance sans installation. Les fichiers ne sont pas signés : Windows SmartScreen peut afficher « Informations complémentaires » puis « Exécuter quand même »."
+            --notes-file notes.md
           # Parfois la version reste en brouillon (invisible) : on la publie toujours.
           Start-Sleep -Seconds 3
           gh release edit dernier --draft=false --prerelease

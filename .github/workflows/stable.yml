@@ -19,6 +19,7 @@ jobs:
         run: |
           set -e
           name=$(gh release view dernier --repo "$REPO" --json name -q .name)
+          gh release view dernier --repo "$REPO" --json body -q .body > notes.md
           mkdir out
           gh release download dernier --repo "$REPO" --dir out
           sha=$(echo "$name" | sed -n 's/.*(\(.*\)).*/\1/p')
@@ -26,5 +27,5 @@ jobs:
           git_sha=$(gh api "repos/$REPO/commits/$sha" -q .sha)
           gh release create stable out/* --repo "$REPO" --target "$git_sha" --latest \
             --title "$name" \
-            --notes "Version stable de Pulse ($sha), testée avant d'être envoyée à tous les joueurs. Windows 10/11 64 bits. « Pulse-Setup » s'installe, « Pulse-portable » se lance sans installation."
+            --notes-file notes.md
           gh release edit stable --repo "$REPO" --draft=false
