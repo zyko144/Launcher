@@ -272,7 +272,8 @@ async function resolve(q, igJob) {
   const core = title ? coreOf(title) : want;
   const seen = new Set([core.join(' ')]);
   const suggestions = [];
-  for (const x of top) {
+  const sequel = (x) => /\d/.test(coreOf(x.it.name).join(' ').replace(core.join(' '), '')); // les suites d'abord
+  for (const x of [...top.filter(sequel), ...top.filter((y) => !sequel(y))]) {
     const k = coreOf(x.it.name).join(' ');
     if (seen.has(k) || DLC.test(k) || !same(meaning(want)[0], meaning(tokens(x.it.name))[0])) continue; // même début de titre : pas de jeux sans rapport
     seen.add(k);
@@ -301,9 +302,11 @@ export default async function handler(req, res) {
     if (r.every((x) => x.status === 'rejected')) throw r[0].reason;
     return null;
   };
+  // Epic : une seule demande, avec le titre tel qu'il est écrit (« Grand Theft Auto V »).
+  const spelled = g.title ? norm(g.title).split(' ').filter((w) => !EDITION.has(w)).join(' ') || text : text;
   const jobs = {
     steam: g.steam ? steamPrice(g.steam) : g.up ? Promise.resolve(null) : Promise.reject(new Error('steam')),
-    gog: both(gog), epic: both(epic), instantGaming: ig ? igPrice(ig.it.url) : Promise.resolve(null), autres: key ? itad(g.title || text, key) : Promise.resolve(null),
+    gog: both(gog), epic: epic(spelled, g.core), instantGaming: ig ? igPrice(ig.it.url) : Promise.resolve(null), autres: key ? itad(g.title || text, key) : Promise.resolve(null),
   };
   const names = Object.keys(jobs);
   const done = await Promise.allSettled(names.map((n) => within(jobs[n], 12000)));
