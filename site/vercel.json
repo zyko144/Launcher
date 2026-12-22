@@ -1,0 +1,1 @@
+{ "regions": ["cdg1"], "functions": { "api/prix.js": { "maxDuration": 30 } } }

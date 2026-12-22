@@ -1,45 +1,42 @@
 # Pulse
 
-Launcher Windows (C#, .NET 10, WPF) avec un Controller Hub dont les zones mortes reproduisent celles de Steam Input.
+Un seul launcher pour tous tes jeux PC : Steam, Epic Games, GOG, EA, Ubisoft, Rockstar, Battle.net et Riot.
+Rust (Tauri 2) + React (Vite), comptes Supabase, interface sombre en verre dépoli avec transitions fluides. Léger : ~10 Mo, peu de mémoire.
 
-État : premier launcher utilisable (accueil, bibliothèque Steam + Epic, Controller Hub). Voir `docs/PROJECT_STATUS.md`.
+## Télécharger
+Chaque commit construit Pulse sur Windows : **Releases › dernier** → `Pulse-Setup-x.y.z.exe` (installateur) ou `Pulse-portable-x.y.z.exe` (sans installation).
+Les captures d'écran de chaque build sont sur la branche `captures`.
 
-## Prérequis
-- Windows 10 ou 11
-- SDK .NET 10 : https://dotnet.microsoft.com/download/dotnet/10.0
-- Une manette Xbox (ou compatible XInput) pour la démo
+## Ce que fait Pulse
+- **Bibliothèque unique** : jeux installés de chaque boutique, plus les jeux Steam déjà joués et les jeux Epic possédés (installables d'un clic). Un jeu présent sur deux boutiques n'apparaît qu'une fois.
+- **Lancement discret** : Steam et Epic doivent tourner pour que leurs jeux démarrent (DRM). Pulse les démarre en arrière-plan, sans fenêtre (`steam -silent`, `silent=true` pour Epic), puis lance le jeu. Les jeux GOG démarrent directement, sans launcher.
+- **Une image pour chaque jeu** : cache local de Steam → CDN Steam → images officielles Epic → même jeu trouvé sur le magasin Steam → SteamGridDB (clé gratuite, dans Réglages). Si rien n'existe, Pulse dessine une couverture. Images centrées et recadrées automatiquement.
+- **Temps de jeu** mesuré (programme du dossier du jeu en cours), favoris, recherche `Ctrl K`.
+- **Compte Pulse** : inscription / connexion, temps de jeu et favoris synchronisés entre PC. Utilisable aussi sans compte.
+
+## Où sont les jeux lus
+| Boutique | Source |
+| --- | --- |
+| Steam | `steamapps/libraryfolders.vdf`, `appmanifest_*.acf`, `userdata/*/config/localconfig.vdf` |
+| Epic | `C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item` et `Catalog\catcache.bin` |
+| GOG | registre `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` |
+| EA, Ubisoft, Rockstar, Battle.net, Riot | « Applications installées » de Windows (clés Uninstall du registre) |
+
+Les fichiers des boutiques sont seulement lus, jamais modifiés. Données de Pulse : `%APPDATA%\com.ath.pulse\` (`pulse.json`, `art\`, `details\`, `erreurs.log`).
 
 ## Commandes
 ```powershell
-dotnet run -c Release --project src/Launcher.App           # lance le launcher
-dotnet test                                                # tests (moteur manette + bibliothèque)
-dotnet run -c Release --project tools/Launcher.Controller.Bench   # coût par état de manette
-dotnet run -c Release --project poc/ControllerPoc -- croix 8192 --sortie --latence   # démo dans un vrai jeu
-dotnet run -c Release --project poc/ControllerPoc -- --steam 252950 --sortie       # reprend tes réglages Steam de Rocket League
+npm install
+npm run dev        # Pulse en direct (Rust + interface)
+npm test           # tests du cœur Rust (boutiques, fusion, textes)
+npm run dist       # installateur dans src-tauri/target/release/bundle/nsis/
 ```
-Formes acceptées par la démo : `cercle`, `carre`, `croix`. Installation du pilote et réglages : `docs/TESTER_LA_MANETTE.md`.
 
 ## Organisation
 | Dossier | Contenu |
 | --- | --- |
-| `src/Launcher.App` | Appli WPF : accueil, bibliothèque, Controller Hub |
-| `src/Launcher.Core` | Bibliothèque de jeux (fusion des boutiques, favoris, temps de jeu, jeux ajoutés à la main), lecteur .vdf |
-| `src/Launcher.Integrations` | Lecture des jeux Steam et Epic installés, images Steam, lancement, mesure du temps de jeu |
-| `src/Launcher.Controller/Runtime` | Manette en marche dans l'appli, profils par jeu enregistrés |
-| `src/Launcher.Controller/Engine` | Moteur : zones mortes, formes, anti-zone morte, courbes, calibration, gâchettes |
-| `src/Launcher.Controller/Input` | Lecture XInput (GameInput plus tard) |
-| `src/Launcher.Controller/Output` | Contrat de la manette virtuelle |
-| `src/Launcher.Controller.ViGEm` | Sortie via le pilote ViGEmBus (Xbox 360 virtuelle) |
-| `tests/Launcher.Controller.Tests`, `tests/Launcher.Core.Tests` | Tests xUnit |
-| `tools/Launcher.Controller.Bench` | Mesure de performance et export des courbes |
-| `poc/ControllerPoc` | Démo console Windows |
-| `docs/` | Cahier des charges, architecture, design system, état du projet |
-
-## Où l'appli range ses données
-`%LOCALAPPDATA%\PCGamingLauncher\` : `library.json` (favoris, temps de jeu, jeux ajoutés), `controller.json` (profils manette), `erreurs.log`.
-Les fichiers de Steam et d'Epic sont seulement lus, jamais modifiés.
-
-## Règles de performance du moteur
-- Paramètres précalculés à la création du profil ; `Process` ne fait que des calculs flottants.
-- Aucune allocation pendant le traitement (vérifié par les tests).
-- Profil neutre = passage direct, l'entrée ressort identique.
+| `crates/pulse-core/` | Cœur en Rust : lecture des boutiques, images, fiches, lancement, temps de jeu |
+| `src-tauri/` | Appli Tauri : fenêtre, commandes appelées par l'interface, images servies en local |
+| `src/` | Interface React (pages Accueil, Bibliothèque, Fiche jeu, Réglages, Connexion) |
+| `demo/` | Fausses boutiques pour les captures et les tests |
+| `controller/` | Moteur manette C# (zones mortes façon Steam, ViGEmBus), gardé pour le Controller Hub |

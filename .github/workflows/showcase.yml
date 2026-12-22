@@ -1,0 +1,27 @@
+# Tourne la vidéo de présentation de Pulse (aperçu web, vraies images) et la garde en artefact.
+name: Vidéo de présentation
+permissions:
+  contents: write
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/showcase/**']
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci && npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium && sudo apt-get install -y xvfb ffmpeg fonts-noto-color-emoji
+      - run: node tools/showcase/fetch.mjs
+      - run: npx vite build --mode web
+      - run: |
+          npx vite preview --mode web --host 127.0.0.1 --port 4173 --strictPort &
+          npx -y wait-on http://127.0.0.1:4173 -t 30000
+          node tools/showcase/film.mjs
+      - name: Envoi sur la branche video
+        run: |
+          mkdir out && cp film.mp4 events.json out/ && cd out
+          git init -q && git checkout -q -b video && git add . && git -c user.name=pulse-bot -c user.email=bot@pulse.local commit -qm "film"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" video

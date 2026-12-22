@@ -1,0 +1,46 @@
+[package]
+name = "pulse"
+version = "0.7.0"
+description = "Pulse — un launcher pour tous tes jeux PC"
+authors = ["Ath"]
+edition = "2021"
+
+[lib]
+name = "pulse_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pulse-core = { path = "../crates/pulse-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+url = "2"
+urlencoding = "2"
+open = "5"
+discord-rich-presence = "0.2"
+sha1_smol = "1"
+base64 = "0.22"
+regex = "1"
+tauri-plugin-notification = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.52"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[features]
+# Ajouté par « tauri build » : l'interface est servie depuis dist/ au lieu du serveur de dev.
+custom-protocol = ["tauri/custom-protocol"]

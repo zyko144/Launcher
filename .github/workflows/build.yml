@@ -2,79 +2,118 @@ name: Build
 
 on:
   push:
+    # Le site web ne reconstruit pas l'appli.
+    paths-ignore:
+      - 'site/**'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  windows:
+  pulse:
     runs-on: windows-latest
+    env:
+      # Clé gratuite VirusTotal (secret du dépôt) : sans elle, l'analyse antivirus est sautée.
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-node@v4
         with:
-          dotnet-version: '10.0.x'
+          node-version: '22'
+          cache: npm
 
-      - name: Compilation
-        run: dotnet build PCGamingLauncher.sln -c Release
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Tests
-        run: dotnet test PCGamingLauncher.sln -c Release --no-build
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            crates/pulse-core -> target
 
-      - name: Captures d'écran (données de démo)
-        timeout-minutes: 5
+      - name: Dépendances
+        run: npm ci
+
+      - name: SteamCMD signé par Valve (Pulse refuse tout SteamCMD non signé)
         shell: pwsh
         run: |
-          $exe = "src/Launcher.App/bin/Release/net10.0-windows/Pulse.exe"
+          Invoke-WebRequest https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip -OutFile steamcmd.zip
+          Expand-Archive steamcmd.zip -DestinationPath steamcmd-test -Force
+          $s = Get-AuthenticodeSignature -LiteralPath steamcmd-test/steamcmd.exe
+          "$($s.Status) : $($s.SignerCertificate.Subject)"
+          if (-not ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match 'Valve')) { throw "SteamCMD n'est pas signé par Valve" }
+
+      - name: Tests (lecture des boutiques, fusion des jeux, textes)
+        run: cargo test --manifest-path crates/pulse-core/Cargo.toml
+
+      - name: Construire Pulse (Rust + interface)
+        env:
+          PULSE_SGDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+          PULSE_BUILD_SHA: ${{ github.sha }}
+        run: npx tauri build
+
+      - name: Captures d'écran (boutiques de démo, vraies images)
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { "résolution inchangée : $_" }
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class W {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+          }
+          "@
+          [W]::SetProcessDPIAware() | Out-Null
+          Remove-Item demo/data -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force captures | Out-Null
+          $exe = "src-tauri/target/release/pulse.exe"
           $p = Start-Process -FilePath $exe -ArgumentList '--demo', "$PWD/demo", '--captures', "$PWD/captures" -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "L'appli n'a pas fini les captures" }
+          $last = ''
+          $deadline = (Get-Date).AddMinutes(6)
+          while (-not (Test-Path captures/done.txt) -and (Get-Date) -lt $deadline -and -not $p.HasExited) {
+            if (Test-Path captures/step.txt) {
+              $s = (Get-Content captures/step.txt -Raw).Trim()
+              if ($s -and $s -ne $last) {
+                $p.Refresh(); $h = $p.MainWindowHandle
+                [W]::SetForegroundWindow($h) | Out-Null
+                Start-Sleep -Milliseconds 300
+                $r = New-Object W+RECT
+                [W]::GetWindowRect($h, [ref]$r) | Out-Null
+                $w = [Math]::Max(1, $r.R - $r.L); $hh = [Math]::Max(1, $r.B - $r.T)
+                $bmp = New-Object System.Drawing.Bitmap $w, $hh
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+                $bmp.Save("$PWD/captures/$s.png", [System.Drawing.Imaging.ImageFormat]::Png)
+                $g.Dispose(); $bmp.Dispose()
+                "photo : $s ($w x $hh)"
+                $last = $s
+              }
+            }
+            Start-Sleep -Milliseconds 200
+          }
+          if (-not $p.HasExited) { Start-Sleep -Seconds 3; if (-not $p.HasExited) { $p.Kill() } }
           Get-ChildItem captures
-          Get-ChildItem demo/data/images -Recurse -Filter source.txt | ForEach-Object { "== $($_.Directory.Name)"; Get-Content $_ }
-
-      - name: Mesures (400 jeux avec images)
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          Copy-Item demo demo-big -Recurse
-          Remove-Item demo-big/data -Recurse -Force -ErrorAction SilentlyContinue
-          $cover = Get-ChildItem demo/data/images -Recurse -Filter cover.jpg | Select-Object -First 1
-          $apps = "demo-big/Steam/steamapps"
-          $cache = "demo-big/Steam/appcache/librarycache"
-          foreach ($i in 1..400) {
-            $id = 900000 + $i
-            Set-Content "$apps/appmanifest_$id.acf" "`"AppState`"`n{`n`t`"appid`"`t`t`"$id`"`n`t`"name`"`t`t`"Jeu $i`"`n`t`"StateFlags`"`t`t`"4`"`n`t`"installdir`"`t`t`"jeu$i`"`n`t`"LastPlayed`"`t`t`"$(1790000000 + $i * 1000)`"`n}"
-            New-Item -ItemType Directory -Force "$cache/$id/abc" | Out-Null
-            Copy-Item $cover.FullName "$cache/$id/abc/library_capsule.jpg"
-          }
-          $exe = "src/Launcher.App/bin/Release/net10.0-windows/Pulse.exe"
-          foreach ($run in 1..3) {
-            Remove-Item demo-big/data -Recurse -Force -ErrorAction SilentlyContinue
-            New-Item -ItemType Directory -Force demo-big/data/images | Out-Null
-            # Pas d'images en ligne pour les faux jeux : marqués déjà cherchés
-            Get-ChildItem "$apps/appmanifest_9*.acf" | ForEach-Object { $id = $_.BaseName.Split('_')[1]; New-Item -ItemType Directory -Force "demo-big/data/images/steam_$id" | Out-Null; Set-Content "demo-big/data/images/steam_$id/source.txt" "test" }
-            $p = Start-Process -FilePath $exe -ArgumentList '--demo', "$PWD/demo-big", '--perf', "$PWD/perf$run.txt" -PassThru
-            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Mesures non terminées" }
-            "== essai $run"; Get-Content "perf$run.txt"
-          }
+          if (Test-Path captures/images.txt) { Get-Content captures/images.txt }
+          if (Test-Path demo/data/erreurs.log) { Get-Content demo/data/erreurs.log }
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: captures
-          path: |
-            captures
-            demo/data/erreurs.log
+          path: captures
           if-no-files-found: ignore
 
       - name: Publier les captures (branche captures)
-        if: github.ref == 'refs/heads/main'
         shell: pwsh
         run: |
           $sha = git rev-parse --short HEAD
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item captures/*.png out/
+          Copy-Item captures/*.png, captures/*.txt out/ -ErrorAction SilentlyContinue
           Set-Location out
           git init -q -b captures
           git config user.name "github-actions"
@@ -83,33 +122,113 @@ jobs:
           git commit -q -m "Captures du commit $sha"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" captures
 
-      - name: Construire le .exe (un seul fichier, .NET inclus)
-        if: github.ref == 'refs/heads/main'
-        run: dotnet publish src/Launcher.App/Launcher.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:EnableCompressionInSingleFile=true -p:SourceRevisionId=${{ github.sha }} -o publish
-
-      - name: Mesures du .exe publié (démarrage d'un seul fichier compressé)
-        if: github.ref == 'refs/heads/main'
-        timeout-minutes: 3
+      - name: Préparer les .exe
         shell: pwsh
         run: |
-          foreach ($run in 1..2) {
-            Remove-Item demo-big/data -Recurse -Force -ErrorAction SilentlyContinue
-            New-Item -ItemType Directory -Force demo-big/data/images | Out-Null
-            Get-ChildItem "demo-big/Steam/steamapps/appmanifest_9*.acf" | ForEach-Object { $id = $_.BaseName.Split('_')[1]; New-Item -ItemType Directory -Force "demo-big/data/images/steam_$id" | Out-Null; Set-Content "demo-big/data/images/steam_$id/source.txt" "test" }
-            $p = Start-Process -FilePath publish/Pulse.exe -ArgumentList '--demo', "$PWD/demo-big", '--perf', "$PWD/perf-exe$run.txt" -PassThru
-            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Mesures non terminées" }
-            "== exe publié, essai $run"; Get-Content "perf-exe$run.txt"
-          }
-          "taille : $([math]::Round((Get-Item publish/Pulse.exe).Length / 1MB)) Mo"
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force out-exe | Out-Null
+          # Seulement l'installateur : la version portable (exe nu) était plus souvent signalée à tort par les antivirus.
+          Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *.exe | ForEach-Object { Copy-Item $_.FullName "out-exe/Pulse-Setup-$v.exe" }
+          Get-ChildItem out-exe | ForEach-Object { "$($_.Name) : $([math]::Round($_.Length / 1MB, 1)) Mo" }
 
-      - name: Publier le .exe (Release « dernier »)
-        if: github.ref == 'refs/heads/main'
+      # Chaque version est envoyée à VirusTotal (plus de 60 antivirus) ; le résultat et le lien public sont
+      # ajoutés à la page de téléchargement. Clé gratuite VirusTotal à mettre dans le secret VT_API_KEY.
+      - name: Analyse antivirus (VirusTotal)
+        # Une panne de VirusTotal ne bloque jamais la publication.
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          if (-not $env:VT_API_KEY) { "Clé VT_API_KEY introuvable : analyse sautée."; exit 0 }
+          "Clé VirusTotal trouvée ($($env:VT_API_KEY.Length) caractères)."
+          $h = @{ 'x-apikey' = $env:VT_API_KEY }
+          # 1) Tous les fichiers envoyés d'abord, 2) résultats attendus ensemble (version gratuite : 4 demandes par minute).
+          $jobs = @()
+          foreach ($f in Get-ChildItem out-exe -Filter *.exe) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            $up = curl.exe -s -H "x-apikey: $env:VT_API_KEY" -F "file=@$($f.FullName)" https://www.virustotal.com/api/v3/files | ConvertFrom-Json
+            $jobs += [pscustomobject]@{ Name = $f.Name; Hash = $hash; Id = $up.data.id; Stats = $null }
+            "$($f.Name) : $hash"
+            Start-Sleep -Seconds 16
+          }
+          for ($i = 0; $i -lt 40 -and ($jobs | Where-Object { -not $_.Stats -and $_.Id }); $i++) {
+            foreach ($j in $jobs | Where-Object { -not $_.Stats -and $_.Id }) {
+              Start-Sleep -Seconds 16
+              $a = Invoke-RestMethod -Headers $h "https://www.virustotal.com/api/v3/analyses/$($j.Id)"
+              if ($a.data.attributes.status -eq 'completed') { $j.Stats = $a.data.attributes.stats; $j | Add-Member -NotePropertyName Results -NotePropertyValue $a.data.attributes.results }
+            }
+          }
+          $lines = @()
+          foreach ($j in $jobs) {
+            $link = "https://www.virustotal.com/gui/file/$($j.Hash)"
+            if ($j.Stats) {
+              $s = $j.Stats
+              $total = $s.malicious + $s.suspicious + $s.undetected + $s.harmless
+              $bad = $s.malicious + $s.suspicious
+              # Nom des antivirus qui signalent quelque chose, pour que chacun puisse juger.
+              $who = @($j.Results.PSObject.Properties | Where-Object { $_.Value.category -in @('malicious', 'suspicious') } | ForEach-Object { $_.Name })
+              $names = if ($who.Count) { " ($($who -join ', '))" } else { '' }
+              $lines += "- $($j.Name) : **$bad détection$(if ($bad -gt 1) { "s" }) sur $total antivirus**$names — [voir l'analyse]($link)"
+              # Une ligne par alerte avec le nom exact de la détection (la « raison » donnée par l'antivirus).
+              foreach ($e in @($j.Results.PSObject.Properties | Where-Object { $_.Value.category -in @('malicious', 'suspicious') })) {
+                $label = (($e.Value.result, $e.Value.category | Where-Object { $_ }) | Select-Object -First 1) -replace '[`\r\n]', ''
+                $lines += "  - $($e.Name) : ``$label``"
+              }
+            } else {
+              $lines += "- $($j.Name) : analyse en cours — [voir l'analyse]($link)"
+            }
+          }
+          $lines | Set-Content vt.md -Encoding utf8
+          Get-Content vt.md
+
+      - name: Publier les .exe (Release « dernier »)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $sha = git rev-parse --short HEAD
-          gh release delete dernier --yes --cleanup-tag 2>$null
-          gh release create dernier publish/Pulse.exe --prerelease --target $env:GITHUB_SHA `
-            --title "Pulse ($sha)" `
-            --notes "Construit automatiquement depuis main ($sha). Windows 10/11 64 bits, rien à installer. Le fichier n'est pas signé : Windows SmartScreen peut afficher « Informations complémentaires » puis « Exécuter quand même »."
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          $notes = @("Construit automatiquement par GitHub à partir du code ($sha). Windows 10/11 64 bits. « Pulse-Setup » s'installe en quelques secondes.", "")
+          if (Test-Path vt.md) { $notes += "### Analyse antivirus"; $notes += "Chaque version est vérifiée automatiquement par plus de 60 antivirus (VirusTotal) :"; $notes += (Get-Content vt.md); $notes += "" }
+          $notes += "### Empreintes SHA-256"
+          foreach ($f in Get-ChildItem out-exe -Filter *.exe) { $notes += "- $($f.Name) : ``$((Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower())``" }
+          $notes += ""
+          $notes += "Pulse n'est pas encore signé : Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires » puis « Exécuter quand même »."
+          $notes | Set-Content notes.md -Encoding utf8
+          # Toujours une liste, même avec un seul fichier (sinon PowerShell découpe le chemin lettre par lettre).
+          $files = @(Get-ChildItem out-exe -Filter *.exe | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) { throw "Aucun fichier à publier" }
+          # L'ancienne version reste téléchargeable jusqu'au bout : les nouveaux fichiers sont ajoutés d'abord,
+          # puis le texte et l'étiquette sont mis à jour, et seulement à la fin les anciens fichiers sont retirés.
+          $exists = $true
+          gh release view dernier --json name 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) { $exists = $false }
+          if (-not $exists) {
+            gh release create dernier @files --prerelease --title "Pulse $v ($sha)" --notes-file notes.md --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "Création de la version impossible" }
+          } else {
+            $old = @(gh release view dernier --json assets -q '.assets[].name')
+            gh release upload dernier @files --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Envoi des fichiers impossible : l'ancienne version reste en ligne" }
+            # Étiquette « dernier » déplacée sur ce commit (les mises à jour de Pulse lisent le commit dans le titre).
+            git tag -f dernier $env:GITHUB_SHA
+            git push -f origin refs/tags/dernier
+            gh release edit dernier --title "Pulse $v ($sha)" --notes-file notes.md --prerelease --draft=false
+            $new = @($files | ForEach-Object { Split-Path $_ -Leaf })
+            foreach ($o in $old) { if ($new -notcontains $o) { gh release delete-asset dernier $o --yes } }
+          }
+          Start-Sleep -Seconds 3
+          gh release edit dernier --draft=false --prerelease
+
+  manette:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Moteur manette (compilation + tests)
+        working-directory: controller
+        run: |
+          dotnet build PCGamingLauncher.sln -c Release
+          dotnet test PCGamingLauncher.sln -c Release --no-build
