@@ -1,0 +1,35 @@
+steam	Rocket League	cover=true	hero=true	logo=true
+gog	Cyberpunk 2077	cover=true	hero=true	logo=true
+steam	Hollow Knight	cover=true	hero=true	logo=true
+rockstar	Grand Theft Auto V	cover=true	hero=true	logo=true
+rockstar	Red Dead Redemption 2	cover=true	hero=true	logo=true
+steam	ELDEN RING	cover=true	hero=true	logo=true
+steam	Baldur's Gate 3	cover=true	hero=true	logo=true
+steam	HELLDIVERS™ 2	cover=true	hero=true	logo=true
+epic	Hades	cover=true	hero=true	logo=true
+steam	Valheim	cover=true	hero=true	logo=true
+steam	Stardew Valley	cover=true	hero=true	logo=true
+steam	Lethal Company	cover=true	hero=true	logo=true
+steam	Sekiro™: Shadows Die Twice - GOTY Edition	cover=true	hero=true	logo=true
+steam	Monster Hunter Wilds	cover=true	hero=true	logo=true
+steam	Black Myth: Wukong	cover=true	hero=true	logo=true
+steam	God of War	cover=true	hero=true	logo=true
+steam	Resident Evil 4	cover=true	hero=true	logo=true
+steam	DARK SOULS™ III	cover=true	hero=true	logo=true
+steam	Halo Infinite	cover=true	hero=true	logo=true
+steam	Celeste	cover=true	hero=true	logo=true
+epic	Alan Wake 2	cover=false	hero=false	logo=false
+ubisoft	Assassin's Creed Valhalla	cover=true	hero=true	logo=true
+ea	Battlefield 2042	cover=true	hero=true	logo=true
+battlenet	Diablo IV	cover=true	hero=true	logo=true
+ea	EA SPORTS FC 25	cover=true	hero=true	logo=true
+ubisoft	Far Cry 6	cover=true	hero=true	logo=true
+epic	Fortnite	cover=false	hero=false	logo=false
+epic	Hogwarts Legacy	cover=true	hero=true	logo=true
+ea	It Takes Two	cover=true	hero=true	logo=true
+ea	Need for Speed Unbound	cover=true	hero=true	logo=true
+battlenet	Overwatch 2	cover=false	hero=false	logo=false
+gog	The Witcher 3: Wild Hunt	cover=true	hero=true	logo=true
+ubisoft	Tom Clancy's Rainbow Six Siege	cover=true	hero=true	logo=true
+riot	VALORANT	cover=false	hero=false	logo=false
+steam	Wallpaper Engine	cover=true	hero=true	logo=true
