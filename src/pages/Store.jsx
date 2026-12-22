@@ -119,7 +119,7 @@ export function Store({ games, openStoreGame }) {
     const mine = owned.get(it.appId);
     return (
       <motion.button key={it.appId} className="s-card" onClick={() => openStoreGame(it)} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: Math.min(i, 10) * 0.03, ease }}>
-        <div className="s-img">{it.image ? <img src={it.image} alt="" loading="lazy" /> : <div className="s-noimg">{it.name}</div>}</div>
+        <div className="s-img">{it.image ? <img src={it.image} alt="" loading="lazy" /> : <div className="s-noimg" />}</div>
         <div className="s-info">
           <b>{it.name}</b>
           <span>{mine ? (mine.installed ? 'Installé' : 'Dans ta bibliothèque') : it.release ? `Sortie : ${it.release}` : it.price || ''}{it.discount && !mine ? <em>-{it.discount} %</em> : null}</span>

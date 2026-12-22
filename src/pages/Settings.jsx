@@ -123,11 +123,11 @@ function Stores({ onRescan }) {
 
       <Panel i={1}>
         <div className="store-head"><PlatformIcon platform="epic" size={30} /><div><h2>Epic Games <span className="step-tag">conseillé</span></h2><p>{epicSt && epicSt.account ? `Connecté : ${epicSt.account} · ${epic.count} jeux` : epic.count ? `${epic.count} jeux trouvés sur ce PC` : 'Pas encore connecté.'}</p></div></div>
-        <Steps items={[
+        {!(epicSt && epicSt.account) && <Steps items={[
           { text: <>Clique sur <b>Se connecter à Epic</b> : la page officielle d’Epic s’ouvre, connecte-toi.</>, done: !!(epicSt && epicSt.account) },
           { text: <>Pulse récupère tous tes jeux Epic, même ceux pas installés.</>, done: !!(epicSt && epicSt.account) && epic.count > 0 },
           { text: <>Installe et lance-les depuis Pulse. Tu peux désinstaller le launcher Epic.</>, done: false },
-        ]} />
+        ]} />}
         <div className="row">
           {epicSt && epicSt.account
             ? <button className="btn-ghost" disabled={!!busy} onClick={() => run('epic', async () => setEpicSt(await api.epicLogout()))}>Déconnecter</button>
